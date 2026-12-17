@@ -145,6 +145,7 @@ jobs:
               internal_started = False
               internal_arrived = False
               internal_failed = False
+              native_navigation_fallback = False
               external_started = False
               deadline = time.time() + 150
               while time.time() < deadline:
@@ -157,6 +158,9 @@ jobs:
                   if "wt_pathfinder_internal_astar_failed" in tags:
                       internal_failed = True
                       break
+                  if "wt_pathfinder_native_navigation_fallback" in tags:
+                      native_navigation_fallback = True
+                      break
                   if "wt_pathfinder_external_started" in tags:
                       external_started = True
                       break
@@ -166,6 +170,7 @@ jobs:
               print(f"WT_FALLBACK_INTERNAL_STARTED={internal_started}")
               print(f"WT_FALLBACK_INTERNAL_ARRIVED={internal_arrived}")
               print(f"WT_FALLBACK_INTERNAL_FAILED={internal_failed}")
+              print(f"WT_FALLBACK_NATIVE_NAVIGATION={native_navigation_fallback}")
               print(f"WT_FALLBACK_EXTERNAL_STARTED={external_started}")
               print(f"WT_FALLBACK_FINAL_POSITION={final_position}")
 
@@ -175,6 +180,8 @@ jobs:
                   raise AssertionError("External AI Pathfinder unexpectedly started without its mod")
               if internal_failed:
                   raise AssertionError("Built-in A* reported that it could not find a route")
+              if native_navigation_fallback:
+                  raise AssertionError("The test passed only by using vanilla Villager navigation, not Wild Tribes A*")
               if not internal_started:
                   raise AssertionError("Built-in A* did not start")
               if not internal_arrived:
@@ -204,6 +211,7 @@ jobs:
           grep -q 'WT_FALLBACK_INTERNAL_STARTED=True' fallback-probe-output.log
           grep -q 'WT_FALLBACK_INTERNAL_ARRIVED=True' fallback-probe-output.log
           grep -q 'WT_FALLBACK_INTERNAL_FAILED=False' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_NATIVE_NAVIGATION=False' fallback-probe-output.log
           grep -q 'WT_FALLBACK_EXTERNAL_STARTED=False' fallback-probe-output.log
           grep -q 'FALLBACK_PROBE_FINISHED' ai-pathfinder-fallback.log
           ! grep -q 'AI Pathfinder 1.1.1 (mr_pathfinding)' ai-pathfinder-fallback.log
