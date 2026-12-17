@@ -18,10 +18,10 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 public final class TribeCommands {
     public static final String MEMBER_TAG = "wildtribes_member";
     public static final String JOB_TAG_PREFIX = "wildtribes_job_";
-    private static final List<String> JOBS = List.of("hunter", "gatherer", "woodcutter", "guard");
+    private static final List<String> JOBS = List.of("hunter", "gatherer", "woodcutter", "guard", "builder");
     private static final Map<String, String> JOB_NAMES = Map.of(
             "hunter", "Охотник", "gatherer", "Собиратель",
-            "woodcutter", "Дровосек", "guard", "Страж"
+            "woodcutter", "Дровосек", "guard", "Страж", "builder", "Строитель"
     );
 
     @net.neoforged.bus.api.SubscribeEvent
@@ -140,7 +140,7 @@ public final class TribeCommands {
         source.sendSuccess(() -> Component.literal("§e/tribes start §7— основать племя и установить границу 750×750."), false);
         source.sendSuccess(() -> Component.literal("§e/tribes status §7— состояние племён и рейтинг."), false);
         source.sendSuccess(() -> Component.literal("§e/tribes recruit §7— завербовать ближайшего жителя за 5 еды."), false);
-        source.sendSuccess(() -> Component.literal("§e/tribes job hunter|gatherer|woodcutter|guard §7— назначить работу."), false);
+        source.sendSuccess(() -> Component.literal("§e/tribes job hunter|gatherer|woodcutter|guard|builder §7— назначить работу."), false);
         return 1;
     }
 }

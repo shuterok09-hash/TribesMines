@@ -12,11 +12,18 @@ public final class TribeEvents {
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
-        if (++tickCounter < 20) return;
+        if (++tickCounter < 10) return;
         tickCounter = 0;
+
         MinecraftServer server = event.getServer();
+        TribeWorldData data = TribeWorldData.get(server);
         long day = server.overworld().getLevelData().getGameTime() / 24000L;
-        TribeWorldData.get(server).simulateUntilDay(day, server.overworld().getSeed());
+        data.simulateUntilDay(day, server.overworld().getSeed());
+
+        // NPCs keep working in every loaded dimension using their real entity navigation.
+        for (ServerLevel level : server.getAllLevels()) {
+            TribeWorkerAI.tick(level);
+        }
     }
 
     @SubscribeEvent

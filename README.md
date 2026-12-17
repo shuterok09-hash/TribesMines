@@ -2,35 +2,39 @@
 
 Wild Tribes is a single-player tribal survival and society simulation mod for Minecraft 26.2 / NeoForge.
 
-## Current milestone (0.1.0)
+## Current development build
 
 - Persistent world-level tribe data.
-- One player tribe and eight rival tribes.
-- Rival tribes simulate food, wood, population, huts, strength, and occasional raids even while their chunks are unloaded.
-- The /tribes start command creates the simulation and applies a 750 x 750 vanilla world border centered on the player.
-- The /tribes status command shows population, resources, ranking, and recent events.
-- The /tribes recruit command recruits the nearest adult vanilla villager for 5 food.
-- The /tribes job command assigns a role to the nearest recruited villager.
-- Recruited villagers are tracked by UUID and removed from the roster when they die.
+- One player tribe and eight rival tribes with off-screen economic simulation, population growth, huts and occasional raids.
+- Recruited vanilla villagers have persistent professions, individual hunger, stamina, experience, levels and work states.
+- Hunters pursue animals, gatherers harvest mature crops and berry bushes, woodcutters chop nearby logs, guards attack nearby monsters, and builders spend stored supplies to place a physical hut.
+- Workers use real server-side Minecraft path navigation and return collected resources to the camp.
+- Press K to open the tribe dashboard. Select a villager and assign a role, recruit a nearby villager, inspect XP and needs, or refresh the settlement view.
+- Optional Baritone integration: the dashboard's “К лагерю (Baritone)” button sends the local player to the camp if Baritone is installed. Baritone is not required for NPC logic.
+- Rival tribes continue evolving while their chunks are unloaded.
+- The player world border is 750 x 750 blocks.
+
+## Baritone
+
+For the optional player-navigation button, install the NeoForge build of Baritone 1.19.0 for Minecraft 26.2. Baritone controls the client player; recruited NPCs deliberately use the server's own navigation so they work in single-player, dedicated servers and without Baritone installed.
 
 ## Build
 
-Requirements: Java 25. On Windows run .\gradlew.bat build. On Linux/macOS run ./gradlew build.
+Requirements: Java 25.
+
+Windows: run .\gradlew.bat build
+Linux/macOS: run ./gradlew build
+
 The jar is produced in build/libs/.
 
 ## In-game quick start
 
-1. Create a new world.
-2. Run /tribes start.
-3. Bring a vanilla adult villager close and run /tribes recruit.
-4. Assign the nearest recruited villager a role with /tribes job hunter.
-5. Run /tribes status to view your settlement and rival standings.
+1. Create a new world and run /tribes start.
+2. Bring a vanilla adult villager close and run /tribes recruit or press K and click “Завербовать жителя”.
+3. Press K, select a worker and assign builder, woodcutter, gatherer, hunter or guard.
+4. Keep food in stock. Workers eat, rest and return resources to camp.
+5. Use /tribes status to view the rival ranking and events.
 
-The world border is currently a vanilla world border, not a physical bedrock wall. Physical walls, biome-aware settlement placement, actual work-site AI, construction plans, diplomacy, and advanced NPC pathfinding are planned for later milestones.
+## Current limitations
 
-## Technical direction
-
-- Native NeoForge saved data for persistence.
-- Server-side simulation for unloaded rival settlements.
-- Vanilla villager entities for the first playable slice.
-- A modular NPC brain/navigation layer will be introduced after the foundation is verified.
+This is an early simulation milestone. Villager work searches a limited area around the NPC and uses vanilla pathfinding. The builder places a simple starter hut rather than a full blueprint system. Rival tribes still use an abstract off-screen simulation rather than fully spawned NPCs. Advanced diplomacy, family trees, a technology tree, biome-specific buildings and long-range colony logistics are future milestones.

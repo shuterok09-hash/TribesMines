@@ -9,6 +9,8 @@ import java.util.UUID;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import com.mojang.serialization.Codec;
@@ -19,6 +21,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
+/**
+ * Persistent world-level tribe state. Player villagers keep their individual
+ * needs, profession, experience and current work order in this data file.
+ */
 public final class TribeWorldData extends SavedData {
     private static final Gson GSON = new GsonBuilder().create();
     private static final Type STATE_TYPE = new TypeToken<SaveState>() {}.getType();
@@ -33,6 +39,7 @@ public final class TribeWorldData extends SavedData {
     private boolean initialized;
     private long lastSimulatedDay;
     private int centerX;
+    private int centerY;
     private int centerZ;
     private final List<TribeRecord> tribes = new ArrayList<>();
     private final List<String> recentEvents = new ArrayList<>();
@@ -42,6 +49,9 @@ public final class TribeWorldData extends SavedData {
     }
 
     public boolean isInitialized() { return initialized; }
+    public int getCenterX() { return centerX; }
+    public int getCenterY() { return centerY; }
+    public int getCenterZ() { return centerZ; }
 
     public TribeRecord getPlayerTribe() {
         return tribes.stream().filter(t -> t.playerTribe).findFirst().orElse(null);
@@ -53,13 +63,16 @@ public final class TribeWorldData extends SavedData {
 
     public List<String> getRecentEvents() { return List.copyOf(recentEvents); }
 
+    public void markChanged() { setDirty(); }
+
     public void initialize(ServerPlayer player) {
         if (initialized) return;
         centerX = player.blockPosition().getX();
+        centerY = player.blockPosition().getY();
         centerZ = player.blockPosition().getZ();
         Random random = new Random(player.level().getSeed() ^ player.getUUID().getLeastSignificantBits());
 
-        TribeRecord home = new TribeRecord("player", "Твоё племя", true, centerX, centerZ);
+        TribeRecord home = new TribeRecord("player", "Твоё племя", true, centerX, centerY, centerZ);
         home.population = 1;
         home.food = 36;
         home.wood = 14;
@@ -76,7 +89,7 @@ public final class TribeWorldData extends SavedData {
             int distance = 115 + random.nextInt(175);
             int x = centerX + (int) Math.round(Math.cos(angle) * distance);
             int z = centerZ + (int) Math.round(Math.sin(angle) * distance);
-            TribeRecord rival = new TribeRecord("rival_" + (i + 1), names[i], false, x, z);
+            TribeRecord rival = new TribeRecord("rival_" + (i + 1), names[i], false, x, centerY, z);
             rival.population = 5 + random.nextInt(6);
             rival.food = 30 + random.nextInt(45);
             rival.wood = 18 + random.nextInt(32);
@@ -85,6 +98,7 @@ public final class TribeWorldData extends SavedData {
             rival.biome = (i % 2 == 0) ? "jungle" : "swamp";
             tribes.add(rival);
         }
+
         initialized = true;
         lastSimulatedDay = player.level().getLevelData().getGameTime() / 24000L;
         addEvent("Твоё племя основало первый лагерь.");
@@ -109,7 +123,11 @@ public final class TribeWorldData extends SavedData {
         for (MemberRecord member : home.members) {
             if (member.uuid.equals(uuid.toString())) {
                 member.job = job;
+                member.taskState = "IDLE";
+                member.hasTarget = false;
+                member.targetEntityUuid = "";
                 setDirty();
+                addEvent(member.name + " теперь работает: " + job + ".");
                 return true;
             }
         }
@@ -122,6 +140,48 @@ public final class TribeWorldData extends SavedData {
         return home.members.stream().filter(m -> m.uuid.equals(uuid.toString())).findFirst().orElse(null);
     }
 
+    public MemberRecord getMemberAt(int index) {
+        TribeRecord home = getPlayerTribe();
+        if (home == null || index < 0 || index >= home.members.size()) return null;
+        return home.members.get(index);
+    }
+
+    public List<MemberRecord> getMembers() {
+        TribeRecord home = getPlayerTribe();
+        return home == null ? List.of() : List.copyOf(home.members);
+    }
+
+    public void depositWork(UUID uuid, int food, int wood, int experience) {
+        TribeRecord home = getPlayerTribe();
+        if (home == null) return;
+        MemberRecord member = findMember(uuid);
+        if (member == null) return;
+
+        home.food += Math.max(0, food);
+        home.wood += Math.max(0, wood);
+        member.xp += Math.max(0, experience);
+        while (member.xp >= member.level * 35) {
+            member.xp -= member.level * 35;
+            member.level++;
+            addEvent(member.name + " достиг уровня " + member.level + "!");
+        }
+        member.energy = Math.max(0, member.energy - 8);
+        member.taskState = "IDLE";
+        member.hasTarget = false;
+        member.targetEntityUuid = "";
+        member.carriedFood = 0;
+        member.carriedWood = 0;
+        setDirty();
+    }
+
+    public void addFood(int amount, String event) {
+        TribeRecord home = getPlayerTribe();
+        if (home == null || amount <= 0) return;
+        home.food += amount;
+        if (event != null && !event.isBlank()) addEvent(event);
+        setDirty();
+    }
+
     public void removeMember(UUID uuid) {
         TribeRecord home = getPlayerTribe();
         if (home == null) return;
@@ -132,6 +192,11 @@ public final class TribeWorldData extends SavedData {
         }
     }
 
+    /**
+     * The player's resources are now produced by loaded workers in the world.
+     * Rival tribes still use an abstract off-screen economy so their settlements
+     * continue to develop while the player is elsewhere.
+     */
     public void simulateUntilDay(long currentDay, long worldSeed) {
         if (!initialized || currentDay <= lastSimulatedDay) return;
         long elapsed = currentDay - lastSimulatedDay;
@@ -144,22 +209,32 @@ public final class TribeWorldData extends SavedData {
     }
 
     private void simulateOneDay(Random random) {
-        for (TribeRecord tribe : tribes) {
-            int hunters;
-            int gatherers;
-            int woodcutters;
-            int guards;
-            if (tribe.playerTribe) {
-                hunters = countJob(tribe, "hunter");
-                gatherers = countJob(tribe, "gatherer");
-                woodcutters = countJob(tribe, "woodcutter");
-                guards = countJob(tribe, "guard");
+        TribeRecord home = getPlayerTribe();
+        if (home != null) {
+            int foodNeed = Math.max(1, home.members.size());
+            if (home.food >= foodNeed) {
+                home.food -= foodNeed;
             } else {
-                hunters = Math.max(1, tribe.population / 3);
-                gatherers = Math.max(1, tribe.population / 4);
-                woodcutters = Math.max(1, tribe.population / 4);
-                guards = Math.max(0, tribe.population - hunters - gatherers - woodcutters);
+                for (MemberRecord member : home.members) {
+                    member.hunger = Math.max(0, member.hunger - 20);
+                }
+                addEvent("В лагере заканчивается еда. Работникам нужна добыча.");
             }
+
+            if (home.food >= 12 && home.population < home.huts * 3 && random.nextDouble() < 0.10) {
+                home.population++;
+                home.food -= 8;
+                addEvent("В твоём племени появился новый житель.");
+            }
+        }
+
+        for (TribeRecord tribe : tribes) {
+            if (tribe.playerTribe) continue;
+
+            int hunters = Math.max(1, tribe.population / 3);
+            int gatherers = Math.max(1, tribe.population / 4);
+            int woodcutters = Math.max(1, tribe.population / 4);
+            int guards = Math.max(0, tribe.population - hunters - gatherers - woodcutters);
 
             int foodProduced = hunters * 3 + gatherers * 2;
             tribe.food = Math.max(0, tribe.food + foodProduced - tribe.population);
@@ -200,13 +275,57 @@ public final class TribeWorldData extends SavedData {
         while (recentEvents.size() > 8) recentEvents.remove(0);
     }
 
-    private int countJob(TribeRecord tribe, String job) {
-        return (int) tribe.members.stream().filter(m -> job.equals(m.job)).count();
-    }
-
-    private void addEvent(String event) {
+    public void addEvent(String event) {
         recentEvents.add(event);
         while (recentEvents.size() > 8) recentEvents.remove(0);
+        setDirty();
+    }
+
+    public String dashboardJson() {
+        JsonObject root = new JsonObject();
+        TribeRecord home = getPlayerTribe();
+        root.addProperty("initialized", initialized);
+        root.addProperty("centerX", centerX);
+        root.addProperty("centerY", centerY);
+        root.addProperty("centerZ", centerZ);
+        if (home != null) {
+            root.addProperty("name", home.name);
+            root.addProperty("population", home.population);
+            root.addProperty("food", home.food);
+            root.addProperty("wood", home.wood);
+            root.addProperty("huts", home.huts);
+            root.addProperty("level", home.level);
+
+            JsonArray membersJson = new JsonArray();
+            for (MemberRecord member : home.members) {
+                JsonObject item = new JsonObject();
+                item.addProperty("name", member.name);
+                item.addProperty("job", member.job);
+                item.addProperty("level", member.level);
+                item.addProperty("xp", member.xp);
+                item.addProperty("hunger", member.hunger);
+                item.addProperty("energy", member.energy);
+                item.addProperty("task", member.taskState);
+                membersJson.add(item);
+            }
+            root.add("members", membersJson);
+        }
+
+        JsonArray rankings = new JsonArray();
+        for (TribeRecord tribe : getRankedTribes()) {
+            JsonObject item = new JsonObject();
+            item.addProperty("name", tribe.name);
+            item.addProperty("population", tribe.population);
+            item.addProperty("level", tribe.level);
+            item.addProperty("isPlayer", tribe.playerTribe);
+            rankings.add(item);
+        }
+        root.add("rankings", rankings);
+
+        JsonArray events = new JsonArray();
+        for (String event : recentEvents) events.add(event);
+        root.add("events", events);
+        return GSON.toJson(root);
     }
 
     private String toJson() {
@@ -214,6 +333,7 @@ public final class TribeWorldData extends SavedData {
         state.initialized = initialized;
         state.lastSimulatedDay = lastSimulatedDay;
         state.centerX = centerX;
+        state.centerY = centerY;
         state.centerZ = centerZ;
         state.tribes = tribes;
         state.recentEvents = recentEvents;
@@ -229,6 +349,7 @@ public final class TribeWorldData extends SavedData {
             data.initialized = state.initialized;
             data.lastSimulatedDay = state.lastSimulatedDay;
             data.centerX = state.centerX;
+            data.centerY = state.centerY;
             data.centerZ = state.centerZ;
             if (state.tribes != null) data.tribes.addAll(state.tribes);
             if (state.recentEvents != null) data.recentEvents.addAll(state.recentEvents);
@@ -242,6 +363,7 @@ public final class TribeWorldData extends SavedData {
         boolean initialized;
         long lastSimulatedDay;
         int centerX;
+        int centerY;
         int centerZ;
         List<TribeRecord> tribes = new ArrayList<>();
         List<String> recentEvents = new ArrayList<>();
@@ -252,19 +374,33 @@ public final class TribeWorldData extends SavedData {
         public String name;
         public boolean playerTribe;
         public String biome = "jungle";
-        public int x, z, population = 1, food, wood, huts = 1, level = 1, strength = 2;
+        public int x, y, z;
+        public int population = 1, food, wood, huts = 1, level = 1, strength = 2;
         public double aggression;
         public List<MemberRecord> members = new ArrayList<>();
+
         public TribeRecord() {}
-        TribeRecord(String id, String name, boolean playerTribe, int x, int z) {
-            this.id=id; this.name=name; this.playerTribe=playerTribe; this.x=x; this.z=z;
+        TribeRecord(String id, String name, boolean playerTribe, int x, int y, int z) {
+            this.id=id; this.name=name; this.playerTribe=playerTribe;
+            this.x=x; this.y=y; this.z=z;
         }
         public int score() { return population * 4 + level * 10 + wood / 4 + food / 8 + strength; }
     }
 
     public static final class MemberRecord {
         public String uuid, name, job;
+        public String taskState = "IDLE";
+        public String targetEntityUuid = "";
+        public int level = 1, xp;
+        public int hunger = 100, energy = 100;
+        public int targetX, targetY, targetZ;
+        public boolean hasTarget;
+        public int carriedFood, carriedWood;
+        public long nextNeedTick, lastActionTick;
+
         public MemberRecord() {}
-        MemberRecord(String uuid, String name, String job) { this.uuid=uuid; this.name=name; this.job=job; }
+        MemberRecord(String uuid, String name, String job) {
+            this.uuid=uuid; this.name=name; this.job=job;
+        }
     }
 }
