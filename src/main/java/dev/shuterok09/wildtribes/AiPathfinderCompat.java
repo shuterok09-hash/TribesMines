@@ -283,16 +283,13 @@ public final class AiPathfinderCompat {
         // The datapack adds ai.Move only when it actually accepts the request.
         // Do not register a phantom external route: otherwise the watchdog can
         // wait for minutes on an NPC that never began moving.
-        if (!villager.getTags().contains("ai.Move")) {
-            return false;
-        }
-
-        // A successful request adds ai.Move. Set a generous watchdog duration;
-        // the route monitor below verifies real movement and falls back if the
-        // datapack later stalls or the Villager becomes stuck.
-        run(level, "execute as " + selector
+        // Confirm acceptance through the datapack tag using an execute
+        // condition. The command result is zero when ai.Move was not added.
+        // This avoids relying on entity-tag accessors that are not exposed by
+        // every supported Minecraft mapping set.
+        int accepted = run(level, "execute as " + selector
                 + " if entity @s[tag=ai.Move] run scoreboard players set @s ai.PathfindingDuration 600");
-        return villager.getTags().contains("ai.Move");
+        return accepted > 0;
     }
 
     private static void stopExternal(Villager villager) {
@@ -336,19 +333,21 @@ public final class AiPathfinderCompat {
         run(level, "execute as " + uuidSelector(villager.getUUID()) + " run " + command);
     }
 
-    private static void run(ServerLevel level, String command) {
+    private static int run(ServerLevel level, String command) {
         try {
             // In 26.2 the Brigadier dispatcher contains wrapped server
             // commands whose CommandAdapter deliberately throws when invoked
             // directly. performPrefixedCommand is the supported server entry
-            // point and executes those adapters in the command context.
-            level.getServer().getCommands().performPrefixedCommand(
+            // point and executes those adapters in the command context. Its
+            // result also lets us detect when an execute-if-tag check matched.
+            return level.getServer().getCommands().performPrefixedCommand(
                     level.getServer().createCommandSourceStack().withLevel(level), command);
         } catch (Exception exception) {
             if (!warnedAboutCommandFailure) {
                 warnedAboutCommandFailure = true;
                 WildTribes.LOGGER.warn("AI Pathfinder command failed; using Wild Tribes A* fallback.", exception);
             }
+            return 0;
         }
     }
 
