@@ -294,12 +294,16 @@ public final class AiPathfinderCompat {
         runAs(level, villager, "scoreboard players set @s ai.Mode 0");
     }
 
-    private static void markProbe(Villager villager, String tag) {
+    static void markProbe(Villager villager, String tag) {
         if (!DEBUG_PROBE_UUIDS.contains(villager.getUUID())
                 || !(villager.level() instanceof ServerLevel level)) {
             return;
         }
         runAs(level, villager, "tag @s add " + tag);
+    }
+
+    static void clearIntegrationProbe(UUID uuid) {
+        DEBUG_PROBE_UUIDS.remove(uuid);
     }
 
     private static int movementSpeedScore(double speed) {
