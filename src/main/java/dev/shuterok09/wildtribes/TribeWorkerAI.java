@@ -8,7 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.animal.Animal;
@@ -103,7 +103,7 @@ public final class TribeWorkerAI {
                 continue;
             }
 
-            Villager settler = EntityType.VILLAGER.spawn(level, spawnPos, EntitySpawnReason.BREEDING);
+            Villager settler = EntityTypes.VILLAGER.spawn(level, spawnPos, EntitySpawnReason.BREEDING);
             if (settler == null) continue;
 
             String name = "Поселенец " + home.population;
