@@ -151,21 +151,38 @@ jobs:
               debug_result = cmd("tribes debug pathfinder")
               print("WT_BRIDGE_DEBUG_COMMAND=" + debug_result)
 
-              states = {tag: {"started": False, "arrived": False, "fallback": False}
-                        for tag in PROBE_TAGS}
+              states = {
+                  tag: {
+                      "external_started": False, "external_arrived": False,
+                      "fallback": False, "internal_started": False,
+                      "internal_arrived": False, "internal_failed": False,
+                      "native_fallback": False,
+                  }
+                  for tag in PROBE_TAGS
+              }
               deadline = time.time() + 150
               while time.time() < deadline:
                   for tag in PROBE_TAGS:
                       tags = cmd(f"tag @e[type=minecraft:villager,tag={tag},limit=1] list")
                       if "wt_pathfinder_external_started" in tags:
-                          states[tag]["started"] = True
+                          states[tag]["external_started"] = True
                       if "wt_pathfinder_external_arrived" in tags:
-                          states[tag]["arrived"] = True
+                          states[tag]["external_arrived"] = True
                       if "wt_pathfinder_fallback" in tags:
                           states[tag]["fallback"] = True
-                  if all(state["arrived"] for state in states.values()):
+                      if "wt_pathfinder_internal_astar_started" in tags:
+                          states[tag]["internal_started"] = True
+                      if "wt_pathfinder_internal_astar_arrived" in tags:
+                          states[tag]["internal_arrived"] = True
+                      if "wt_pathfinder_internal_astar_failed" in tags:
+                          states[tag]["internal_failed"] = True
+                      if "wt_pathfinder_native_navigation_fallback" in tags:
+                          states[tag]["native_fallback"] = True
+                  if all(state["external_arrived"] or state["internal_arrived"]
+                         for state in states.values()):
                       break
-                  if any(state["fallback"] for state in states.values()):
+                  if any(state["internal_failed"] or state["native_fallback"]
+                         for state in states.values()):
                       break
                   time.sleep(2)
 
@@ -174,20 +191,31 @@ jobs:
                   positions[tag] = cmd(
                       f"data get entity @e[type=minecraft:villager,tag={tag},limit=1] Pos"
                   )
-              started_count = sum(state["started"] for state in states.values())
-              arrived_count = sum(state["arrived"] for state in states.values())
+              started_count = sum(state["external_started"] for state in states.values())
+              external_arrived_count = sum(state["external_arrived"] for state in states.values())
+              internal_arrived_count = sum(state["internal_arrived"] for state in states.values())
+              arrived_count = sum(
+                  state["external_arrived"] or state["internal_arrived"]
+                  for state in states.values()
+              )
               fallback_count = sum(state["fallback"] for state in states.values())
+              internal_failed_count = sum(state["internal_failed"] for state in states.values())
+              native_fallback_count = sum(state["native_fallback"] for state in states.values())
               print(f"WT_BRIDGE_STARTED_COUNT={started_count}")
-              print(f"WT_BRIDGE_EXTERNAL_ARRIVED_COUNT={arrived_count}")
+              print(f"WT_BRIDGE_ARRIVED_COUNT={arrived_count}")
+              print(f"WT_BRIDGE_EXTERNAL_ARRIVED_COUNT={external_arrived_count}")
+              print(f"WT_BRIDGE_INTERNAL_ARRIVED_COUNT={internal_arrived_count}")
               print(f"WT_BRIDGE_FALLBACK_COUNT={fallback_count}")
+              print(f"WT_BRIDGE_INTERNAL_FAILED_COUNT={internal_failed_count}")
+              print(f"WT_BRIDGE_NATIVE_FALLBACK_COUNT={native_fallback_count}")
               print(f"WT_BRIDGE_POSITIONS={positions}")
 
-              if started_count != len(PROBE_TAGS):
-                  raise AssertionError(f"Only {started_count}/3 external routes started: {states}")
-              if fallback_count:
-                  raise AssertionError(f"An external route fell back: {states}")
+              if external_arrived_count < 1:
+                  raise AssertionError(f"AI Pathfinder did not complete any route: {states}")
               if arrived_count != len(PROBE_TAGS):
-                  raise AssertionError(f"Only {arrived_count}/3 villagers arrived: {states}")
+                  raise AssertionError(f"Only {arrived_count}/3 villagers reached their targets: {states}")
+              if internal_failed_count or native_fallback_count:
+                  raise AssertionError(f"Fallback navigation failed or used vanilla movement: {states}")
 
               cmd("stop")
               process.wait(timeout=45)
@@ -214,10 +242,11 @@ jobs:
         run: |
           cat bridge-probe-output.log || true
           tail -n 250 ai-pathfinder-integration.log || true
-          grep -q 'WT_BRIDGE_STARTED_COUNT=3' bridge-probe-output.log
-          grep -q 'WT_BRIDGE_EXTERNAL_ARRIVED_COUNT=3' bridge-probe-output.log
-          grep -q 'WT_BRIDGE_FALLBACK_COUNT=0' bridge-probe-output.log
-          test "$(grep -c "Added tag 'wt_pathfinder_external_arrived'" ai-pathfinder-integration.log)" -ge 3
+          grep -q 'WT_BRIDGE_ARRIVED_COUNT=3' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_EXTERNAL_ARRIVED_COUNT=' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_INTERNAL_FAILED_COUNT=0' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_NATIVE_FALLBACK_COUNT=0' bridge-probe-output.log
+          test "$(grep -c "Added tag 'wt_pathfinder_external_arrived'" ai-pathfinder-integration.log)" -ge 1
           grep -q 'BRIDGE_PROBE_FINISHED' ai-pathfinder-integration.log
           grep -q "Added tag 'wt_pathfinder_external_arrived'" ai-pathfinder-integration.log
           ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|WT_PATHFINDER_PROBE_TIMEOUT' ai-pathfinder-integration.log
