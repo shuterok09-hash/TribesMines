@@ -136,7 +136,7 @@ public final class TribeWorkerAI {
         }
 
         member.taskState = "TO_WORK";
-        if (villager.distanceToSqr(target.getCenter()) > 4.0) {
+        if (villager.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D) > 4.0) {
             if (villager.getNavigation().isDone() || now % 40L == 0L) navigate(villager, target, 1.0 + member.level * 0.04);
             return;
         }
@@ -173,11 +173,11 @@ public final class TribeWorkerAI {
         double bestDistance = Double.MAX_VALUE;
         int radius = 16;
 
-        for (BlockPos.MutableBlockPos cursor : BlockPos.betweenClosed(
+        for (BlockPos cursor : BlockPos.betweenClosed(
                 origin.getX() - radius, origin.getY() - 5, origin.getZ() - radius,
                 origin.getX() + radius, origin.getY() + 10, origin.getZ() + radius)) {
             if (!level.hasChunkAt(cursor)) continue;
-            BlockPos candidate = cursor.immutable();
+            BlockPos candidate = new BlockPos(cursor.getX(), cursor.getY(), cursor.getZ());
             if (!isWantedResource(level.getBlockState(candidate), woodcutter)) continue;
             double distance = origin.distSqr(candidate);
             if (distance < bestDistance) {
@@ -199,7 +199,7 @@ public final class TribeWorkerAI {
     private static void returnResources(Villager villager, TribeWorldData.MemberRecord member,
                                         TribeWorldData.TribeRecord home, TribeWorldData data) {
         BlockPos camp = new BlockPos(home.x, home.y, home.z);
-        if (villager.distanceToSqr(camp.getCenter()) > 25.0) {
+        if (villager.distanceToSqr(camp.getX() + 0.5D, camp.getY() + 0.5D, camp.getZ() + 0.5D) > 25.0) {
             if (villager.getNavigation().isDone()) navigate(villager, camp, 1.0);
             return;
         }
@@ -302,7 +302,7 @@ public final class TribeWorkerAI {
             return;
         }
         member.taskState = "BUILDING";
-        if (villager.distanceToSqr(site.getCenter()) > 5.0) {
+        if (villager.distanceToSqr(site.getX() + 0.5D, site.getY() + 0.5D, site.getZ() + 0.5D) > 5.0) {
             if (villager.getNavigation().isDone()) navigate(villager, site, 0.95);
             return;
         }
