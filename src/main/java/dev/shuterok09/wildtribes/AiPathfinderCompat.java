@@ -267,6 +267,9 @@ public final class AiPathfinderCompat {
 
         runAs(level, villager, "scoreboard players set @s ai.baseMovementSpeed " + movementSpeed);
         runAs(level, villager, "scoreboard players set @s ai.MovementSpeed " + movementSpeed);
+        // Set the watchdog duration BEFORE the datapack starts the route.
+        // The ai.Move tag may be added on a later datapack tick.
+        runAs(level, villager, "scoreboard players set @s ai.PathfindingDuration 600");
 
         String request = "execute as " + selector + " at @s positioned "
                 + route.target.getX() + " " + route.target.getY() + " " + route.target.getZ()
