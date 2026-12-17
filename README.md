@@ -2,13 +2,13 @@
 
 Wild Tribes is a single-player tribal survival and society simulation mod for Minecraft 26.2 / NeoForge.
 
-## Current development build (0.2.0)
+## Current development build (0.3.0)
 
 The 0.2.0 worker and management GUI milestone is under CI validation.
 
 - Persistent world-level tribe data.
 - One player tribe and eight rival tribes with off-screen economic simulation, population growth, huts and occasional raids.
-- Recruited vanilla villagers have persistent professions, individual hunger, stamina, experience, levels and work states.
+- Population growth now creates real villager settlers near camp. Recruited and newly born villagers have persistent professions, individual hunger, stamina, experience, levels and work states.
 - Hunters pursue animals, gatherers harvest mature crops and berry bushes, woodcutters chop nearby logs, guards attack nearby monsters, and builders spend stored supplies to place a physical hut.
 - Workers use real server-side Minecraft path navigation and return collected resources to the camp.
 - Press K to open the tribe dashboard. Select a villager and assign a role, recruit a nearby villager, inspect XP and needs, or refresh the settlement view.
