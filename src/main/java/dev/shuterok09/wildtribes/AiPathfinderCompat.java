@@ -1,0 +1,305 @@
+package dev.shuterok09.wildtribes;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
+
+/**
+ * Optional bridge to AI Pathfinder 1.1.1+mod.
+ *
+ * The external mod is a server-side datapack/function engine, not a Java API.
+ * We call its public functions through the vanilla command dispatcher and keep
+ * Wild Tribes' incremental A* navigator as a fallback when the dependency is
+ * absent, a route cannot be created, or an external route stalls.
+ */
+public final class AiPathfinderCompat {
+    private static final String MOD_ID = "mr_pathfinding";
+    private static final int MAX_ACTIVE_ROUTES = 6;
+    private static final int MAX_EXTERNAL_RANGE = 64;
+    private static final int STUCK_TICKS = 100;
+    private static final int MAX_RETRIES = 2;
+    private static final double ARRIVAL_DISTANCE_SQR = 4.0D;
+
+    private static final Map<UUID, Villager> PREPARED_WORKERS = new HashMap<>();
+    private static final Map<UUID, ActiveRoute> ACTIVE_ROUTES = new HashMap<>();
+
+    private static boolean warnedAboutCommandFailure;
+
+    private AiPathfinderCompat() {}
+
+    public static boolean isAvailable() {
+        return ModList.get().isLoaded(MOD_ID);
+    }
+
+    /**
+     * Keeps vanilla villager goals from fighting the datapack's direct Motion
+     * controller. This intentionally runs each server tick for registered
+     * workers; ordinary, non-recruited villagers are never touched.
+     */
+    public static boolean maintainWorker(Villager villager) {
+        if (!isAvailable() || !(villager.level() instanceof ServerLevel level)) return false;
+
+        UUID uuid = villager.getUUID();
+        if (PREPARED_WORKERS.get(uuid) != villager) {
+            villager.getNavigation().stop();
+            villager.getBrain().removeAllBehaviors();
+
+            runAs(level, villager,
+                    "execute unless entity @s[tag=ai.pathfinding] run tag @s add ai.pathfinding");
+            runAs(level, villager,
+                    "execute unless entity @s[tag=ai.CompletePathBeforeUpdating] run tag @s add ai.CompletePathBeforeUpdating");
+
+            // The datapack's global load function creates these objectives.
+            // Its tick function also initializes new pathfinding entities, but
+            // doing it here makes the first work order deterministic.
+            runAs(level, villager,
+                    "execute unless entity @s[tag=ai.values.ready] run function ai:zprivate/entity/set_value/init");
+            runAs(level, villager, "function ai:zprivate/pathfind/stop");
+            runAs(level, villager, "scoreboard players set @s ai.Mode 0");
+            PREPARED_WORKERS.put(uuid, villager);
+        }
+
+        // Villager Brain tasks can restart after a tick. The tested integration
+        // requires suppressing them while the worker is under tribe control.
+        villager.getBrain().removeAllBehaviors();
+        villager.getNavigation().stop();
+        runAs(level, villager,
+                "execute if entity @s[tag=ai.values.ready] run scoreboard players set @s ai.Mode 0");
+        return true;
+    }
+
+    /**
+     * Requests a route using the optional datapack. Returning false lets the
+     * caller fall back to Wild Tribes' own incremental A* implementation.
+     */
+    public static boolean moveTo(Villager villager, BlockPos target, double speed,
+                                 TribeWorldData.MemberRecord member) {
+        if (target == null || !maintainWorker(villager)
+                || !(villager.level() instanceof ServerLevel level)) {
+            return false;
+        }
+
+        if (villager.blockPosition().distSqr(target) > (long) MAX_EXTERNAL_RANGE * MAX_EXTERNAL_RANGE) {
+            return false;
+        }
+
+        UUID uuid = villager.getUUID();
+        ActiveRoute current = ACTIVE_ROUTES.get(uuid);
+        if (current != null && current.target.distSqr(target) <= 4L) {
+            current.speed = speed;
+            current.member = member;
+            publish(member, current.status);
+            return true;
+        }
+
+        if (current == null && ACTIVE_ROUTES.size() >= MAX_ACTIVE_ROUTES) {
+            return false;
+        }
+
+        if (current != null) {
+            stopExternal(current.villager);
+            ACTIVE_ROUTES.remove(uuid);
+        }
+
+        ActiveRoute route = new ActiveRoute(villager, target.immutable(), speed, member,
+                villager.position(), level.getGameTime());
+        if (!startRoute(level, route)) {
+            stopExternal(villager);
+            publish(member, "NO_PATH");
+            return false;
+        }
+
+        ACTIVE_ROUTES.put(uuid, route);
+        publish(member, "CALCULATING");
+        return true;
+    }
+
+    /**
+     * Advances external route state and falls back to the built-in navigator
+     * if the datapack stops making progress.
+     */
+    public static void tick() {
+        if (ACTIVE_ROUTES.isEmpty()) return;
+
+        for (ActiveRoute route : new ArrayList<>(ACTIVE_ROUTES.values())) {
+            Villager villager = route.villager;
+            UUID uuid = villager.getUUID();
+
+            if (villager.isRemoved() || !villager.isAlive()) {
+                ACTIVE_ROUTES.remove(uuid);
+                PREPARED_WORKERS.remove(uuid);
+                continue;
+            }
+            if (!(villager.level() instanceof ServerLevel level)) continue;
+
+            double distance = villager.distanceToSqr(
+                    route.target.getX() + 0.5D,
+                    route.target.getY(),
+                    route.target.getZ() + 0.5D);
+            if (distance <= ARRIVAL_DISTANCE_SQR) {
+                ACTIVE_ROUTES.remove(uuid);
+                stopExternal(villager);
+                publish(route.member, "ARRIVED");
+                continue;
+            }
+
+            Vec3 position = villager.position();
+            if (position.distanceToSqr(route.lastPosition) > 0.02D) {
+                route.lastPosition = position;
+                route.lastProgressTick = level.getGameTime();
+                route.status = "MOVING";
+                publish(route.member, route.status);
+                continue;
+            }
+
+            if (level.getGameTime() - route.lastProgressTick < STUCK_TICKS) continue;
+
+            if (route.retries < MAX_RETRIES && startRoute(level, route)) {
+                route.retries++;
+                route.lastPosition = villager.position();
+                route.lastProgressTick = level.getGameTime();
+                route.status = "CALCULATING";
+                publish(route.member, route.status);
+                continue;
+            }
+
+            ACTIVE_ROUTES.remove(uuid);
+            stopExternal(villager);
+            publish(route.member, "VANILLA_FALLBACK");
+            TribeNavigator.moveToFallback(villager, route.target, route.speed, route.member);
+        }
+    }
+
+    public static void stop(Villager villager, TribeWorldData.MemberRecord member) {
+        UUID uuid = villager.getUUID();
+        ActiveRoute route = ACTIVE_ROUTES.remove(uuid);
+        if (route != null || PREPARED_WORKERS.get(uuid) == villager) {
+            stopExternal(villager);
+        }
+        villager.getNavigation().stop();
+        villager.getMoveControl().setWantedPosition(
+                villager.getX(), villager.getY(), villager.getZ(), 0.0D);
+        publish(member, "IDLE");
+    }
+
+    public static void stop(UUID uuid, TribeWorldData.MemberRecord member) {
+        ActiveRoute route = ACTIVE_ROUTES.remove(uuid);
+        Villager villager = route != null ? route.villager : PREPARED_WORKERS.get(uuid);
+        if (villager != null) {
+            stopExternal(villager);
+            villager.getNavigation().stop();
+            villager.getMoveControl().setWantedPosition(
+                    villager.getX(), villager.getY(), villager.getZ(), 0.0D);
+        }
+        publish(member, "IDLE");
+    }
+
+    public static void forget(UUID uuid) {
+        ActiveRoute route = ACTIVE_ROUTES.remove(uuid);
+        Villager villager = route != null ? route.villager : PREPARED_WORKERS.get(uuid);
+        if (villager != null) {
+            stopExternal(villager);
+        }
+        PREPARED_WORKERS.remove(uuid);
+    }
+
+    private static boolean startRoute(ServerLevel level, ActiveRoute route) {
+        Villager villager = route.villager;
+        String selector = uuidSelector(villager.getUUID());
+        int movementSpeed = movementSpeedScore(route.speed);
+
+        runAs(level, villager, "scoreboard players set @s ai.baseMovementSpeed " + movementSpeed);
+        runAs(level, villager, "scoreboard players set @s ai.MovementSpeed " + movementSpeed);
+
+        String request = "execute as " + selector + " at @s positioned "
+                + route.target.getX() + " " + route.target.getY() + " " + route.target.getZ()
+                + " run function ai:api/pathfind";
+        run(level, request);
+
+        // A successful request adds ai.Move. Extend its watchdog timer; the
+        // CompletePathBeforeUpdating tag prevents premature stop at expiry.
+        int active = run(level, "execute as " + selector
+                + " if entity @s[tag=ai.Move] run scoreboard players set @s ai.PathfindingDuration 600");
+        return active > 0;
+    }
+
+    private static void stopExternal(Villager villager) {
+        if (!isAvailable() || !(villager.level() instanceof ServerLevel level)) return;
+        runAs(level, villager, "function ai:zprivate/pathfind/stop");
+        runAs(level, villager, "scoreboard players set @s ai.Mode 0");
+    }
+
+    private static int movementSpeedScore(double speed) {
+        double bounded = Math.max(0.75D, Math.min(1.45D, speed));
+        return Math.max(100, Math.min(260, (int) Math.round(150.0D * bounded)));
+    }
+
+    private static String uuidSelector(UUID uuid) {
+        long most = uuid.getMostSignificantBits();
+        long least = uuid.getLeastSignificantBits();
+        int a = (int) (most >>> 32);
+        int b = (int) most;
+        int c = (int) (least >>> 32);
+        int d = (int) least;
+        return "@e[type=minecraft:villager,nbt={UUID:[I;" + a + "," + b + "," + c + "," + d + "]}]";
+    }
+
+    private static int runAs(ServerLevel level, Villager villager, String command) {
+        return run(level, "execute as " + uuidSelector(villager.getUUID()) + " run " + command);
+    }
+
+    private static int run(ServerLevel level, String command) {
+        try {
+            return level.getServer().getCommands().performPrefixedCommand(
+                    level.getServer().createCommandSourceStack().withLevel(level), command);
+        } catch (RuntimeException exception) {
+            if (!warnedAboutCommandFailure) {
+                warnedAboutCommandFailure = true;
+                WildTribes.LOGGER.warn("AI Pathfinder command failed; using Wild Tribes A* fallback.", exception);
+            }
+            return 0;
+        }
+    }
+
+    private static void publish(TribeWorldData.MemberRecord member, String status) {
+        if (member == null) return;
+        member.navigationStatus = status;
+        if ("ARRIVED".equals(status)) {
+            member.navigationIndex = 1;
+            member.navigationLength = 1;
+        } else if ("IDLE".equals(status) || "NO_PATH".equals(status)) {
+            member.navigationIndex = 0;
+            member.navigationLength = 0;
+        }
+    }
+
+    private static final class ActiveRoute {
+        private final Villager villager;
+        private final BlockPos target;
+        private TribeWorldData.MemberRecord member;
+        private double speed;
+        private Vec3 lastPosition;
+        private long lastProgressTick;
+        private int retries;
+        private String status = "CALCULATING";
+
+        private ActiveRoute(Villager villager, BlockPos target, double speed,
+                            TribeWorldData.MemberRecord member, Vec3 lastPosition,
+                            long lastProgressTick) {
+            this.villager = villager;
+            this.target = target;
+            this.speed = speed;
+            this.member = member;
+            this.lastPosition = lastPosition;
+            this.lastProgressTick = lastProgressTick;
+        }
+    }
+}
