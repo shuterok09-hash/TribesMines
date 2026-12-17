@@ -150,24 +150,33 @@ public final class TribeCommands {
      */
     private int debugPathfinder(CommandSourceStack source) {
         ServerLevel level = source.getServer().overworld();
-        Villager villager = level.getEntitiesOfClass(Villager.class,
+        List<Villager> probes = level.getEntitiesOfClass(Villager.class,
                 new AABB(-64.0, 0.0, -64.0, 64.0, 256.0, 64.0),
                 v -> v.getCustomName() != null
-                        && v.getCustomName().getString().contains("WildTribesPathfinderProbe"))
-                .stream().findFirst().orElse(null);
-        if (villager == null) {
+                        && v.getCustomName().getString().contains("WildTribesPathfinderProbe"));
+        if (probes.isEmpty()) {
             source.sendFailure(Component.literal("Не найден WildTribesPathfinderProbe в тестовой зоне."));
             return 0;
         }
 
-        AiPathfinderCompat.trackIntegrationProbe(villager.getUUID());
-        TribeWorldData.MemberRecord probe = new TribeWorldData.MemberRecord(
-                villager.getUUID().toString(), "AI Pathfinder integration probe", "gatherer");
-        TribeNavigator.moveTo(villager, new BlockPos(6, 61, 0), 1.0D, probe);
+        // Give each probe a parallel lane so routes test concurrency without
+        // making villagers compete for the same final block.
+        for (Villager villager : probes) {
+            AiPathfinderCompat.trackIntegrationProbe(villager.getUUID());
+            TribeWorldData.MemberRecord probe = new TribeWorldData.MemberRecord(
+                    villager.getUUID().toString(), "AI Pathfinder integration probe", "gatherer");
+            BlockPos target = new BlockPos(
+                    villager.blockPosition().getX() + 6,
+                    villager.blockPosition().getY(),
+                    villager.blockPosition().getZ());
+            TribeNavigator.moveTo(villager, target, 1.0D, probe);
+        }
 
+        int count = probes.size();
+        boolean external = AiPathfinderCompat.isAvailable();
         source.sendSuccess(() -> Component.literal(
-                "AI Pathfinder probe запущен. Внешний движок: " + AiPathfinderCompat.isAvailable()), false);
-        return 1;
+                "AI Pathfinder probe запущен для " + count + " NPC. Внешний движок: " + external), false);
+        return count;
     }
 
     private int help(CommandSourceStack source) {
