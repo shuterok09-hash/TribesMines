@@ -25,9 +25,9 @@ jobs:
         run: ./gradlew --no-daemon --no-configuration-cache inspectAiPathfinder
       - name: Prepare headless test world
         run: |
-          mkdir -p run/server
-          printf 'eula=true\n' > run/server/eula.txt
-          cat > run/server/server.properties <<'PROPERTIES'
+          mkdir -p run
+          printf 'eula=true\n' > run/eula.txt
+          cat > run/server.properties <<'PROPERTIES'
           enable-rcon=true
           rcon.port=25575
           rcon.password=wt-test-pass
