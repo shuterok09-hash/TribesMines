@@ -25,11 +25,18 @@ public final class TribeEvents {
     private static final Map<UUID, Long> PATHFINDER_TEST_START_TICKS = new HashMap<>();
     private static final Map<UUID, TribeWorldData.MemberRecord> PATHFINDER_TEST_MEMBERS = new HashMap<>();
 
+    private static boolean PATHFINDER_SERVER_TICK_LOGGED;
+    private static boolean PATHFINDER_PROBE_ENTITY_LOGGED;
     private int tickCounter;
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
+        if (!PATHFINDER_SERVER_TICK_LOGGED) {
+            PATHFINDER_SERVER_TICK_LOGGED = true;
+            WildTribes.LOGGER.info("WT_PATHFINDER_SERVER_TICK_EVENT_POST worlds={} gameTime={}",
+                    server.getAllLevels().size(), server.overworld().getGameTime());
+        }
 
         // Brain suppression must run every tick for external pathfinding, but
         // only for villagers already registered as Wild Tribes workers.
@@ -57,8 +64,17 @@ public final class TribeEvents {
     private static void tickPathfinderIntegrationProbe(MinecraftServer server) {
         for (ServerLevel level : server.getAllLevels()) {
             for (Villager villager : level.getEntitiesOfClass(Villager.class, PATHFINDER_TEST_AREA,
-                    entity -> entity.getCustomName() != null
-                            && entity.getCustomName().getString().contains("WildTribesPathfinderProbe"))) {
+                    entity -> entity.getCustomName() != null)) {
+                if (!PATHFINDER_PROBE_ENTITY_LOGGED
+                        && villager.getCustomName().toString().contains("PathfinderProbe")) {
+                    PATHFINDER_PROBE_ENTITY_LOGGED = true;
+                    WildTribes.LOGGER.info("WT_PATHFINDER_PROBE_ENTITY_SEEN uuid={} nameString={} component={}",
+                            villager.getUUID(), villager.getCustomName().getString(), villager.getCustomName());
+                }
+                if (!villager.getCustomName().getString().contains("WildTribesPathfinderProbe")
+                        && !villager.getCustomName().toString().contains("WildTribesPathfinderProbe")) {
+                    continue;
+                }
                 UUID uuid = villager.getUUID();
                 TribeNavigator.prepareWorker(villager);
 
