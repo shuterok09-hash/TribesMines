@@ -210,7 +210,7 @@ jobs:
           grep -q 'WT_BRIDGE_EXTERNAL_ARRIVED=True' bridge-probe-output.log
           grep -q 'WT_BRIDGE_FALLBACK=False' bridge-probe-output.log
           grep -q 'BRIDGE_PROBE_FINISHED' ai-pathfinder-integration.log
-          grep -q 'WT_PATHFINDER_PROBE_ARRIVED .*external=true' ai-pathfinder-integration.log
+          grep -q "Added tag 'wt_pathfinder_external_arrived'" ai-pathfinder-integration.log
           ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|WT_PATHFINDER_PROBE_TIMEOUT' ai-pathfinder-integration.log
       - name: Upload integration logs
         if: always()
