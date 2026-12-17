@@ -42,11 +42,11 @@ public final class TribeNetwork {
                     try {
                         assign(player, level, data, parts[0], Integer.parseInt(parts[1]));
                     } catch (NumberFormatException ignored) {
-                        player.displayClientMessage(Component.literal("Некорректный номер жителя."), true);
+                        player.sendSystemMessage(Component.literal("Некорректный номер жителя."), true);
                     }
                 }
             }
-            default -> player.displayClientMessage(Component.literal("Неизвестная команда Wild Tribes."), true);
+            default -> player.sendSystemMessage(Component.literal("Неизвестная команда Wild Tribes."), true);
         }
         context.reply(new TribePayload("snapshot", data.dashboardJson()));
     }
@@ -56,13 +56,13 @@ public final class TribeNetwork {
                 villager -> !villager.isBaby() && data.findMember(villager.getUUID()) == null)
                 .stream().min(Comparator.comparingDouble(v -> v.distanceToSqr(player))).orElse(null);
         if (target == null) {
-            player.displayClientMessage(Component.literal("Рядом нет свободного взрослого жителя."), true);
+            player.sendSystemMessage(Component.literal("Рядом нет свободного взрослого жителя."), true);
             return;
         }
 
         String name = target.getName().getString();
         if (!data.recruit(target.getUUID(), name)) {
-            player.displayClientMessage(Component.literal("Не хватает еды для вербовки (нужно 5)."), true);
+            player.sendSystemMessage(Component.literal("Не хватает еды для вербовки (нужно 5)."), true);
             return;
         }
         target.setCustomName(Component.literal(name + " • Собиратель"));
@@ -85,7 +85,7 @@ public final class TribeNetwork {
             }
             data.addEvent(member.name + " назначен: " + displayJob(job) + ".");
         } catch (IllegalArgumentException ignored) {
-            player.displayClientMessage(Component.literal("Не удалось найти жителя."), true);
+            player.sendSystemMessage(Component.literal("Не удалось найти жителя."), true);
         }
     }
 
