@@ -8,6 +8,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.villager.Villager;
@@ -41,6 +44,9 @@ public final class TribeWorkerAI {
         if (home == null) return;
 
         long now = level.getLevelData().getGameTime();
+        if (level == level.getServer().overworld()) {
+            spawnEarnedSettler(level, data, home, now);
+        }
         for (TribeWorldData.MemberRecord member : data.getMembers()) {
             Villager villager;
             try {
@@ -67,6 +73,49 @@ public final class TribeWorkerAI {
             }
         }
         data.markChanged();
+    }
+
+    /**
+     * Turns abstract daily population growth into a real villager entity.
+     * Each new settler is placed on safe ground near the camp and registered
+     * in persistent data before the next worker AI pass.
+     */
+    private static void spawnEarnedSettler(ServerLevel level, TribeWorldData data,
+                                           TribeWorldData.TribeRecord home, long now) {
+        if (now % 600L != 0L) return;
+        if (home.population <= home.members.size() + 1) return;
+        if (home.food < 4) return;
+
+        int[][] offsets = {
+                {3, 3}, {-3, 3}, {3, -3}, {-3, -3},
+                {6, 0}, {-6, 0}, {0, 6}, {0, -6}
+        };
+
+        for (int[] offset : offsets) {
+            int x = home.x + offset[0];
+            int z = home.z + offset[1];
+            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+            BlockPos spawnPos = new BlockPos(x, y, z);
+            if (!level.hasChunkAt(spawnPos)) continue;
+            if (!level.getBlockState(spawnPos).isAir()
+                    || !level.getBlockState(spawnPos.above()).isAir()
+                    || !level.getBlockState(spawnPos.below()).blocksMotion()) {
+                continue;
+            }
+
+            Villager settler = EntityType.VILLAGER.spawn(level, spawnPos, EntitySpawnReason.BREEDING);
+            if (settler == null) continue;
+
+            String name = "Поселенец " + home.population;
+            settler.setCustomName(Component.literal(name + " • Собиратель"));
+            settler.setCustomNameVisible(true);
+            if (!data.registerSettler(settler.getUUID(), name)) {
+                settler.discard();
+                return;
+            }
+            data.addEvent(name + " родился и присоединился к племени.");
+            return;
+        }
     }
 
     private static void updateNeeds(ServerLevel level, Villager villager,
