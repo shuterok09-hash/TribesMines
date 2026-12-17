@@ -22,8 +22,10 @@ public final class TribeEvents {
     @SubscribeEvent
     public void onVillagerDeath(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof Villager villager)) return;
-        if (TribeWorldData.get(((ServerLevel) villager.level()).getServer()).findMember(villager.getUUID()) == null) return;
         if (!(villager.level() instanceof ServerLevel level)) return;
-        TribeWorldData.get(level.getServer()).removeMember(villager.getUUID());
+        TribeWorldData data = TribeWorldData.get(level.getServer());
+        if (data.findMember(villager.getUUID()) != null) {
+            data.removeMember(villager.getUUID());
+        }
     }
 }
