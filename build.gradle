@@ -11,9 +11,11 @@ configurations {
     aiPathfinderProbe
 }
 dependencies {
-    // Temporary runtime probe on the test branch. The packaged Wild Tribes jar
-    // remains independent until the Villager compatibility test passes.
-    runtimeOnly 'maven.modrinth:3tZhmiwq:YVDNpPMk'
+    // Optional runtime integration. The Gradle switch is used only by CI to
+    // prove the built-in A* fallback still works without the external mod.
+    if (!providers.gradleProperty("wtDisableAiPathfinder").isPresent()) {
+        runtimeOnly 'maven.modrinth:3tZhmiwq:YVDNpPMk'
+    }
     aiPathfinderProbe 'maven.modrinth:3tZhmiwq:YVDNpPMk'
 }
 version = mod_version
