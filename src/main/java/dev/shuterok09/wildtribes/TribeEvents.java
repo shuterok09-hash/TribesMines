@@ -20,7 +20,8 @@ public final class TribeEvents {
         if (PATHFINDER_PROBE) {
             for (ServerLevel level : server.getAllLevels()) {
                 for (Villager villager : level.getEntitiesOfClass(Villager.class, PATHFINDER_PROBE_AREA,
-                        entity -> entity.getTags().contains("wt_test_brain_disabled"))) {
+                        entity -> entity.getCustomName() != null
+                                && entity.getCustomName().getString().contains("BrainDisabledProbe"))) {
                     villager.getBrain().removeAllBehaviors();
                     villager.getNavigation().stop();
                 }
