@@ -280,12 +280,19 @@ public final class AiPathfinderCompat {
                 + " run function ai:api/pathfind";
         run(level, request);
 
+        // The datapack adds ai.Move only when it actually accepts the request.
+        // Do not register a phantom external route: otherwise the watchdog can
+        // wait for minutes on an NPC that never began moving.
+        if (!villager.getTags().contains("ai.Move")) {
+            return false;
+        }
+
         // A successful request adds ai.Move. Set a generous watchdog duration;
         // the route monitor below verifies real movement and falls back if the
-        // datapack fails to create a route or the Villager becomes stuck.
+        // datapack later stalls or the Villager becomes stuck.
         run(level, "execute as " + selector
                 + " if entity @s[tag=ai.Move] run scoreboard players set @s ai.PathfindingDuration 600");
-        return true;
+        return villager.getTags().contains("ai.Move");
     }
 
     private static void stopExternal(Villager villager) {
