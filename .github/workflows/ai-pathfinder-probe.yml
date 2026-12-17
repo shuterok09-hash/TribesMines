@@ -1,15 +1,17 @@
-name: AI Pathfinder Villager Probe
+name: AI Pathfinder Bridge Integration
 
 on:
   workflow_dispatch:
   push:
-    branches: [ "test/ai-pathfinder-villager" ]
+    branches: [ "feature/worker-ai-pathfinder" ]
+  pull_request:
+    branches: [ "main" ]
 
 permissions:
   contents: read
 
 jobs:
-  probe:
+  integration:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -21,9 +23,9 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
-      - name: Inspect exact AI Pathfinder 1.1.1+mod package
+      - name: Inspect exact optional AI Pathfinder artifact
         run: ./gradlew --no-daemon --no-configuration-cache inspectAiPathfinder
-      - name: Prepare headless test world
+      - name: Prepare headless NeoForge server
         run: |
           mkdir -p run
           printf 'eula=true\n' > run/eula.txt
@@ -34,16 +36,15 @@ jobs:
           broadcast-rcon-to-ops=false
           server-port=25566
           online-mode=false
-          level-type=minecraft:flat
           generate-structures=false
           spawn-protection=0
           view-distance=4
           simulation-distance=4
           PROPERTIES
-      - name: Test pathfinding on vanilla villagers
+      - name: Exercise Wild Tribes to AI Pathfinder bridge
         shell: bash
         run: |
-          cat > probe_rcon.py <<'PY'
+          cat > bridge_probe.py <<'PY'
           import os
           import socket
           import struct
@@ -51,9 +52,11 @@ jobs:
           import time
           from pathlib import Path
 
-          LOG = Path("ai-pathfinder-villager.log")
+          LOG = Path("ai-pathfinder-integration.log")
+          OUTPUT = Path("bridge-probe-output.log")
           PASSWORD = "wt-test-pass"
           HOST, PORT = "127.0.0.1", 25575
+          ENTITY = '@e[type=minecraft:villager,name="WildTribesPathfinderProbe",limit=1]'
 
           class Rcon:
               def __init__(self):
@@ -72,13 +75,6 @@ jobs:
                   self.sock.sendall(struct.pack("<i", len(body)) + body)
                   return packet_id
 
-              def receive(self):
-                  header = self.read_exact(4)
-                  length = struct.unpack("<i", header)[0]
-                  packet = self.read_exact(length)
-                  packet_id, packet_type = struct.unpack("<ii", packet[:8])
-                  return packet_id, packet_type, packet[8:-2].decode("utf-8", "replace")
-
               def read_exact(self, size):
                   chunks = bytearray()
                   while len(chunks) < size:
@@ -88,12 +84,18 @@ jobs:
                       chunks.extend(chunk)
                   return bytes(chunks)
 
+              def receive(self):
+                  length = struct.unpack("<i", self.read_exact(4))[0]
+                  packet = self.read_exact(length)
+                  packet_id, packet_type = struct.unpack("<ii", packet[:8])
+                  return packet_id, packet_type, packet[8:-2].decode("utf-8", "replace")
+
               def command(self, command):
                   request_id = self.send(2, command)
                   while True:
-                      response_id, _, text = self.receive()
+                      response_id, _, result = self.receive()
                       if response_id == request_id:
-                          return text
+                          return result
 
               def close(self):
                   self.sock.close()
@@ -101,7 +103,13 @@ jobs:
           process = subprocess.Popen(
               ["./gradlew", "--no-daemon", "runServer"],
               stdout=LOG.open("w"), stderr=subprocess.STDOUT,
-              env={**os.environ, "JAVA_TOOL_OPTIONS": "-Dfile.encoding=UTF-8 -Dwildtribes.aiPathfinderProbe=true"}
+              env={
+                  **os.environ,
+                  "JAVA_TOOL_OPTIONS": (
+                      "-Dfile.encoding=UTF-8 "
+                      "-Dwildtribes.aiPathfinderIntegrationTest=true"
+                  ),
+              },
           )
           rcon = None
           try:
@@ -118,88 +126,47 @@ jobs:
                   raise TimeoutError("NeoForge server did not open RCON within 210 seconds")
 
               def cmd(command):
-                  output = rcon.command(command)
-                  print(f"> {command}\n{output}")
-                  return output
+                  result = rcon.command(command)
+                  print(f"> {command}\n{result}")
+                  return result
 
               cmd("forceload add -16 -16 16 16")
               cmd("fill -4 60 -4 16 60 8 minecraft:stone")
               cmd("fill -4 61 -4 16 65 8 minecraft:air")
-              cmd('summon minecraft:villager 0.5 61 0.5 {Tags:["wt_test_normal"]}')
-              cmd('summon minecraft:villager 0.5 61 3.5 {CustomName:"{\\"text\\":\\"BrainDisabledOnceProbe\\"}",Tags:["wt_test_brain_disabled_once"]}')
-              cmd('summon minecraft:villager 0.5 61 6.5 {CustomName:"{\\"text\\":\\"BrainDisabledEveryTickProbe\\"}",Tags:["wt_test_brain_disabled_every"]}')
-              cmd('summon minecraft:villager 0.5 61 9.5 {NoAI:1b,Tags:["wt_test_noai"]}')
-              time.sleep(2)
-              cmd('tag @e[tag=wt_test_normal] add ai.pathfinding')
-              cmd('tag @e[tag=wt_test_normal] add ai.CompletePathBeforeUpdating')
-              cmd('tag @e[tag=wt_test_brain_disabled_once] add ai.pathfinding')
-              cmd('tag @e[tag=wt_test_brain_disabled_once] add ai.CompletePathBeforeUpdating')
-              cmd('tag @e[tag=wt_test_brain_disabled_every] add ai.pathfinding')
-              cmd('tag @e[tag=wt_test_brain_disabled_every] add ai.CompletePathBeforeUpdating')
-              cmd('tag @e[tag=wt_test_noai] add ai.pathfinding')
-              cmd('tag @e[tag=wt_test_noai] add ai.CompletePathBeforeUpdating')
-              time.sleep(2)
-              cmd('scoreboard players set @e[tag=wt_test_normal] ai.Mode 0')
-              cmd('scoreboard players set @e[tag=wt_test_brain_disabled_once] ai.Mode 0')
-              cmd('scoreboard players set @e[tag=wt_test_brain_disabled_every] ai.Mode 0')
-              cmd('scoreboard players set @e[tag=wt_test_noai] ai.Mode 0')
-              cmd('execute as @e[tag=wt_test_normal] run tag @s list')
-              cmd('execute as @e[tag=wt_test_normal] run scoreboard players get @s ai.State')
-              cmd('execute as @e[tag=wt_test_normal] run scoreboard players get @s ai.Mode')
-              before_normal = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos')
-              before_brain_once = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_brain_disabled_once,limit=1] Pos')
-              before_brain_every = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_brain_disabled_every,limit=1] Pos')
-              before_noai = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos')
-              cmd('execute as @e[tag=wt_test_normal] positioned 6 61 0 run function ai:api/pathfind')
-              cmd('execute as @e[tag=wt_test_brain_disabled_once] positioned 6 61 3 run function ai:api/pathfind')
-              cmd('execute as @e[tag=wt_test_brain_disabled_every] positioned 6 61 6 run function ai:api/pathfind')
-              cmd('execute as @e[tag=wt_test_noai] positioned 6 61 9 run function ai:api/pathfind')
-              cmd('execute as @e[tag=wt_test_normal] run tag @s list')
-              cmd('execute as @e[tag=wt_test_normal] run scoreboard players get @s ai.PathfindingDuration')
-              cmd('execute if entity @e[type=minecraft:marker,tag=ai.PathFound] run say PATH_FOUND_MARKERS_PRESENT')
-              cmd('execute if entity @e[type=minecraft:marker,tag=astar.path] run say ASTAR_PATH_MARKERS_PRESENT')
-              time.sleep(30)
-              after_normal = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos')
-              after_brain_once = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_brain_disabled_once,limit=1] Pos')
-              after_brain_every = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_brain_disabled_every,limit=1] Pos')
-              after_noai = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos')
-              print("WILDT_TRIBES_PROBE_BEFORE_NORMAL=" + before_normal)
-              print("WILDT_TRIBES_PROBE_BEFORE_BRAIN_ONCE=" + before_brain_once)
-              print("WILDT_TRIBES_PROBE_BEFORE_BRAIN_EVERY=" + before_brain_every)
-              print("WILDT_TRIBES_PROBE_BEFORE_NOAI=" + before_noai)
-              print("WILDT_TRIBES_PROBE_AFTER_NORMAL=" + after_normal)
-              print("WILDT_TRIBES_PROBE_AFTER_BRAIN_ONCE=" + after_brain_once)
-              print("WILDT_TRIBES_PROBE_AFTER_BRAIN_EVERY=" + after_brain_every)
-              print("WILDT_TRIBES_PROBE_AFTER_NOAI=" + after_noai)
+              cmd(
+                  'summon minecraft:villager 0.5 61 0.5 '
+                  '{CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}"}'
+              )
 
-              import re
-              def coords(value):
-                  numbers = re.findall(r"(-?\d+(?:\.\d+)?)d?", value)
-                  if len(numbers) < 3:
-                      raise RuntimeError("Could not parse entity coordinates: " + value)
-                  return tuple(float(x) for x in numbers[-3:])
+              started = False
+              arrived = False
+              fallback = False
+              deadline = time.time() + 100
+              while time.time() < deadline:
+                  tags = cmd(f"tag {ENTITY} list")
+                  if "wt_pathfinder_external_started" in tags:
+                      started = True
+                  if "wt_pathfinder_external_arrived" in tags:
+                      arrived = True
+                      break
+                  if "wt_pathfinder_fallback" in tags:
+                      fallback = True
+                      break
+                  time.sleep(2)
 
-              def distance(a, b):
-                  return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+              final_position = cmd(f"data get entity {ENTITY} Pos")
+              print(f"WT_BRIDGE_STARTED={started}")
+              print(f"WT_BRIDGE_EXTERNAL_ARRIVED={arrived}")
+              print(f"WT_BRIDGE_FALLBACK={fallback}")
+              print(f"WT_BRIDGE_FINAL_POSITION={final_position}")
 
-              normal_delta = distance(coords(before_normal), coords(after_normal))
-              brain_once_delta = distance(coords(before_brain_once), coords(after_brain_once))
-              brain_every_delta = distance(coords(before_brain_every), coords(after_brain_every))
-              noai_delta = distance(coords(before_noai), coords(after_noai))
-              normal_goal_distance = distance(coords(after_normal), (6.0, 61.0, 0.0))
-              brain_once_goal_distance = distance(coords(after_brain_once), (6.0, 61.0, 3.0))
-              brain_every_goal_distance = distance(coords(after_brain_every), (6.0, 61.0, 6.0))
-              noai_goal_distance = distance(coords(after_noai), (6.0, 61.0, 9.0))
-              print(f"WILDT_TRIBES_NORMAL_MOVEMENT={normal_delta:.3f}")
-              print(f"WILDT_TRIBES_BRAIN_ONCE_MOVEMENT={brain_once_delta:.3f}")
-              print(f"WILDT_TRIBES_BRAIN_EVERY_MOVEMENT={brain_every_delta:.3f}")
-              print(f"WILDT_TRIBES_NOAI_MOVEMENT={noai_delta:.3f}")
-              print(f"WILDT_TRIBES_NORMAL_GOAL_DISTANCE={normal_goal_distance:.3f}")
-              print(f"WILDT_TRIBES_BRAIN_ONCE_GOAL_DISTANCE={brain_once_goal_distance:.3f}")
-              print(f"WILDT_TRIBES_BRAIN_EVERY_GOAL_DISTANCE={brain_every_goal_distance:.3f}")
-              print(f"WILDT_TRIBES_NOAI_GOAL_DISTANCE={noai_goal_distance:.3f}")
-              if max(normal_delta, brain_once_delta, brain_every_delta, noai_delta) < 0.5:
-                  raise AssertionError("No villager moved under AI Pathfinder")
+              if not started:
+                  raise AssertionError("Wild Tribes never started the external AI Pathfinder route")
+              if fallback:
+                  raise AssertionError("The bridge fell back to the internal navigator")
+              if not arrived:
+                  raise AssertionError("The external AI Pathfinder did not reach the interaction radius")
+
               cmd("stop")
               process.wait(timeout=45)
           finally:
@@ -213,27 +180,31 @@ jobs:
                       process.kill()
                       process.wait()
 
-          LOG.write_text(LOG.read_text(errors="replace") + "\nPROBE_FINISHED\n")
+          OUTPUT.write_text(
+              f"started={started}\narrived={arrived}\nfallback={fallback}\n"
+              f"position={final_position}\n"
+          )
+          LOG.write_text(LOG.read_text(errors="replace") + "\nBRIDGE_PROBE_FINISHED\n")
           PY
-          timeout 300s python3 probe_rcon.py 2>&1 | tee probe-output.log
-      - name: Assert probe output
+          timeout 360s python3 bridge_probe.py 2>&1 | tee bridge-probe-output.log
+      - name: Assert bridge integration logs
         if: always()
         run: |
-          cat probe-output.log || true
-          cat ai-pathfinder-villager.log || true
-          grep -q 'PROBE_FINISHED' ai-pathfinder-villager.log
-          grep -q 'WILDT_TRIBES_PROBE_AFTER_NORMAL=' probe-output.log
-          grep -q 'WILDT_TRIBES_PROBE_AFTER_BRAIN_ONCE=' probe-output.log
-          grep -q 'WILDT_TRIBES_PROBE_AFTER_BRAIN_EVERY=' probe-output.log
-          grep -q 'WILDT_TRIBES_PROBE_AFTER_NOAI=' probe-output.log
-          ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|Could not execute function ai:api/pathfind' probe-output.log ai-pathfinder-villager.log
-      - name: Upload probe logs
+          cat bridge-probe-output.log || true
+          tail -n 250 ai-pathfinder-integration.log || true
+          grep -q 'WT_BRIDGE_STARTED=True' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_EXTERNAL_ARRIVED=True' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_FALLBACK=False' bridge-probe-output.log
+          grep -q 'BRIDGE_PROBE_FINISHED' ai-pathfinder-integration.log
+          grep -q 'WT_PATHFINDER_PROBE_ARRIVED .*external=true' ai-pathfinder-integration.log
+          ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|WT_PATHFINDER_PROBE_TIMEOUT' ai-pathfinder-integration.log
+      - name: Upload integration logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ai-pathfinder-villager-probe
+          name: ai-pathfinder-bridge-integration
           path: |
-            ai-pathfinder-villager.log
-            probe-output.log
+            ai-pathfinder-integration.log
+            bridge-probe-output.log
           if-no-files-found: warn
           retention-days: 7
