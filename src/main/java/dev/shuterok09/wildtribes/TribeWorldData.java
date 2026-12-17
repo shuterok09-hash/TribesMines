@@ -135,6 +135,7 @@ public final class TribeWorldData extends SavedData {
         if (home == null) return false;
         for (MemberRecord member : home.members) {
             if (member.uuid.equals(uuid.toString())) {
+                TribeNavigator.stop(uuid, member);
                 member.job = job;
                 member.taskState = "IDLE";
                 member.hasTarget = false;
@@ -319,6 +320,9 @@ public final class TribeWorldData extends SavedData {
                 item.addProperty("hunger", member.hunger);
                 item.addProperty("energy", member.energy);
                 item.addProperty("task", member.taskState);
+                item.addProperty("navigation", member.navigationStatus);
+                item.addProperty("pathIndex", member.navigationIndex);
+                item.addProperty("pathLength", member.navigationLength);
                 membersJson.add(item);
             }
             root.add("members", membersJson);
@@ -410,6 +414,8 @@ public final class TribeWorldData extends SavedData {
         public boolean hasTarget;
         public int carriedFood, carriedWood;
         public long nextNeedTick, lastActionTick;
+        public transient String navigationStatus = "IDLE";
+        public transient int navigationIndex, navigationLength;
 
         public MemberRecord() {}
         MemberRecord(String uuid, String name, String job) {
