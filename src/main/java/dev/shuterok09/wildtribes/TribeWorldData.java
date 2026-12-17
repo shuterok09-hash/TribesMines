@@ -117,6 +117,19 @@ public final class TribeWorldData extends SavedData {
         return true;
     }
 
+    /**
+     * Registers a physically spawned settler after the daily population simulation
+     * has earned a new resident. Population is already incremented by the growth
+     * simulation; this method only attaches the new entity UUID to the tribe roster.
+     */
+    public boolean registerSettler(UUID uuid, String name) {
+        TribeRecord home = getPlayerTribe();
+        if (home == null || findMember(uuid) != null) return false;
+        home.members.add(new MemberRecord(uuid.toString(), name, "gatherer"));
+        setDirty();
+        return true;
+    }
+
     public boolean assignJob(UUID uuid, String job) {
         TribeRecord home = getPlayerTribe();
         if (home == null) return false;
