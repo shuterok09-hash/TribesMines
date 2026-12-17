@@ -24,7 +24,7 @@ jobs:
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
       - name: Inspect exact AI Pathfinder 1.1.1+mod package
-        run: ./gradlew --no-daemon inspectAiPathfinder
+        run: ./gradlew --no-daemon --no-configuration-cache inspectAiPathfinder
       - name: Prepare headless test world
         run: |
           mkdir -p run/server
