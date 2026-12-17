@@ -127,11 +127,24 @@ jobs:
                   return result
 
               cmd("forceload add -16 -16 16 16")
-              cmd("fill -32 60 -32 32 60 32 minecraft:stone")
-              cmd("fill -32 61 -32 32 80 32 minecraft:air")
-              cmd("execute if block 0 60 0 minecraft:stone run say WT_PROBE_FLOOR_OK")
-              cmd("execute if block 0 61 0 minecraft:air run say WT_PROBE_FEET_AIR_OK")
-              cmd("execute if block 0 62 0 minecraft:air run say WT_PROBE_HEAD_AIR_OK")
+              # Keep every fill below Minecraft's 32,768-block command limit.
+              cmd("fill -8 60 -8 16 60 8 minecraft:stone")
+              cmd("fill -8 61 -8 16 70 8 minecraft:air")
+              cmd("scoreboard objectives add wtProbe dummy")
+              cmd("scoreboard players set #floor wtProbe 0")
+              cmd("scoreboard players set #feet wtProbe 0")
+              cmd("scoreboard players set #head wtProbe 0")
+              cmd("execute if block 0 60 0 minecraft:stone run scoreboard players set #floor wtProbe 1")
+              cmd("execute if block 0 61 0 minecraft:air run scoreboard players set #feet wtProbe 1")
+              cmd("execute if block 0 62 0 minecraft:air run scoreboard players set #head wtProbe 1")
+              floor_check = cmd("scoreboard players get #floor wtProbe")
+              feet_check = cmd("scoreboard players get #feet wtProbe")
+              head_check = cmd("scoreboard players get #head wtProbe")
+              if not all("1" in value for value in (floor_check, feet_check, head_check)):
+                  raise AssertionError(
+                      "Pathfinder probe arena is not safe: "
+                      f"floor={floor_check}, feet={feet_check}, head={head_check}"
+                  )
               cmd(
                   'summon minecraft:villager 0.5 61 0.5 '
                   '{Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe"]}'
