@@ -77,6 +77,7 @@ public final class TribeNavigator {
             villager.getNavigation().stop();
             route = new Route(villager, target, speed, member);
             ROUTES.put(id, route);
+            AiPathfinderCompat.markProbe(villager, "wt_pathfinder_internal_astar_started");
         } else {
             route.speed = speed;
             route.member = member;
@@ -382,6 +383,13 @@ public final class TribeNavigator {
 
         private void publish() {
             setMemberState(member, status, pathIndex, path.size());
+            if ("ARRIVED".equals(status)) {
+                AiPathfinderCompat.markProbe(villager, "wt_pathfinder_internal_astar_arrived");
+                AiPathfinderCompat.clearIntegrationProbe(villager.getUUID());
+            } else if ("NO_PATH".equals(status)) {
+                AiPathfinderCompat.markProbe(villager, "wt_pathfinder_internal_astar_failed");
+                AiPathfinderCompat.clearIntegrationProbe(villager.getUUID());
+            }
         }
     }
 
