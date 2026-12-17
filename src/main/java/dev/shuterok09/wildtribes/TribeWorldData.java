@@ -57,7 +57,7 @@ public final class TribeWorldData extends SavedData {
         if (initialized) return;
         centerX = player.blockPosition().getX();
         centerZ = player.blockPosition().getZ();
-        Random random = new Random(player.serverLevel().getSeed() ^ player.getUUID().getLeastSignificantBits());
+        Random random = new Random(player.level().getSeed() ^ player.getUUID().getLeastSignificantBits());
 
         TribeRecord home = new TribeRecord("player", "Твоё племя", true, centerX, centerZ);
         home.population = 1;
@@ -86,7 +86,7 @@ public final class TribeWorldData extends SavedData {
             tribes.add(rival);
         }
         initialized = true;
-        lastSimulatedDay = player.serverLevel().getDayTime() / 24000L;
+        lastSimulatedDay = player.level().getLevelData().getGameTime() / 24000L;
         addEvent("Твоё племя основало первый лагерь.");
         setDirty();
     }
