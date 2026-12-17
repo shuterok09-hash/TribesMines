@@ -23,20 +23,8 @@ jobs:
       - name: Verify mod metadata
         run: |
           unzip -p build/libs/wildtribes-0.1.0.jar META-INF/neoforge.mods.toml > mod-metadata.toml
-          grep -q '^modId="wildtribes"        uses: actions/upload-artifact@v4
-        with:
-          name: wild-tribes-${{ github.sha }}
-          path: build/libs/*.jar
-          if-no-files-found: error
-          retention-days: 14
- mod-metadata.toml
-          grep -q '^version="0.1.0"        uses: actions/upload-artifact@v4
-        with:
-          name: wild-tribes-${{ github.sha }}
-          path: build/libs/*.jar
-          if-no-files-found: error
-          retention-days: 14
- mod-metadata.toml
+          grep -Fqx 'modId="wildtribes"' mod-metadata.toml
+          grep -Fqx 'version="0.1.0"' mod-metadata.toml
           if grep -Fq '${' mod-metadata.toml; then
             echo "Unexpanded metadata placeholders found"
             exit 1
