@@ -12,10 +12,11 @@ public final class TribeEvents {
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
+        MinecraftServer server = event.getServer();
+        TribeNavigator.tick(server);
+
         if (++tickCounter < 10) return;
         tickCounter = 0;
-
-        MinecraftServer server = event.getServer();
         TribeWorldData data = TribeWorldData.get(server);
         long day = server.overworld().getLevelData().getGameTime() / 24000L;
         data.simulateUntilDay(day, server.overworld().getSeed());
@@ -31,6 +32,7 @@ public final class TribeEvents {
         if (!(event.getEntity() instanceof Villager villager)) return;
         if (!(villager.level() instanceof ServerLevel level)) return;
         TribeWorldData data = TribeWorldData.get(level.getServer());
+        TribeNavigator.forget(villager.getUUID());
         if (data.findMember(villager.getUUID()) != null) {
             data.removeMember(villager.getUUID());
         }
