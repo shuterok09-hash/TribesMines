@@ -30,6 +30,7 @@ public final class AiPathfinderCompat {
     private static final int STUCK_TICKS = 100;
     private static final int MAX_RETRIES = 2;
     private static final double ARRIVAL_DISTANCE_SQR = 4.0D;
+    private static final double MOVEMENT_PROGRESS_EPSILON_SQR = 0.0001D;
 
     private static final Map<UUID, Villager> PREPARED_WORKERS = new HashMap<>();
     private static final Map<UUID, ActiveRoute> ACTIVE_ROUTES = new HashMap<>();
@@ -186,7 +187,9 @@ public final class AiPathfinderCompat {
             }
 
             Vec3 position = villager.position();
-            if (position.distanceToSqr(route.lastPosition) > 0.02D) {
+            // Villager movement per tick can be much smaller than a block.
+            // A 0.02 block² threshold repeatedly restarted valid A* routes.
+            if (position.distanceToSqr(route.lastPosition) > MOVEMENT_PROGRESS_EPSILON_SQR) {
                 route.lastPosition = position;
                 route.lastProgressTick = level.getGameTime();
                 route.status = "MOVING";
