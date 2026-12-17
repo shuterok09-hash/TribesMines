@@ -17,7 +17,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 public final class TribeEvents {
     private static final AABB PATHFINDER_TEST_AREA =
-            new AABB(-16.0, 0.0, -16.0, 16.0, 128.0, 16.0);
+            new AABB(-64.0, 0.0, -64.0, 64.0, 256.0, 64.0);
     private static final BlockPos PATHFINDER_TEST_TARGET = new BlockPos(6, 61, 0);
     private static final long PATHFINDER_TEST_TIMEOUT_TICKS = 1_200L;
     private static final Set<UUID> PATHFINDER_TEST_REQUESTED = new HashSet<>();
@@ -58,7 +58,7 @@ public final class TribeEvents {
         for (ServerLevel level : server.getAllLevels()) {
             for (Villager villager : level.getEntitiesOfClass(Villager.class, PATHFINDER_TEST_AREA,
                     entity -> entity.getCustomName() != null
-                            && entity.getCustomName().getString().equals("WildTribesPathfinderProbe"))) {
+                            && entity.getCustomName().getString().contains("WildTribesPathfinderProbe"))) {
                 UUID uuid = villager.getUUID();
                 TribeNavigator.prepareWorker(villager);
 
