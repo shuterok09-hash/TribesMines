@@ -122,8 +122,7 @@ jobs:
                   print(f"> {command}\n{output}")
                   return output
 
-              cmd("gamerule doDaylightCycle false")
-              cmd("gamerule doMobSpawning false")
+              cmd("forceload add -16 -16 16 16")
               cmd("fill -4 60 -4 16 60 8 minecraft:stone")
               cmd("fill -4 61 -4 16 65 8 minecraft:air")
               cmd('summon minecraft:villager 0.5 61 0.5 {Tags:["wt_test_normal"]}')
@@ -147,6 +146,23 @@ jobs:
               print("WILDT_TRIBES_PROBE_BEFORE_NOAI=" + before_noai)
               print("WILDT_TRIBES_PROBE_AFTER_NORMAL=" + after_normal)
               print("WILDT_TRIBES_PROBE_AFTER_NOAI=" + after_noai)
+
+              import re
+              def coords(value):
+                  numbers = re.findall(r"(-?\\d+(?:\\.\\d+)?)d?", value)
+                  if len(numbers) < 3:
+                      raise RuntimeError("Could not parse entity coordinates: " + value)
+                  return tuple(float(x) for x in numbers[-3:])
+
+              def distance(a, b):
+                  return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+
+              normal_delta = distance(coords(before_normal), coords(after_normal))
+              noai_delta = distance(coords(before_noai), coords(after_noai))
+              print(f"WILDT_TRIBES_NORMAL_MOVEMENT={normal_delta:.3f}")
+              print(f"WILDT_TRIBES_NOAI_MOVEMENT={noai_delta:.3f}")
+              if max(normal_delta, noai_delta) < 0.5:
+                  raise AssertionError("Neither vanilla villager moved under AI Pathfinder")
               cmd("stop")
               process.wait(timeout=45)
           finally:
