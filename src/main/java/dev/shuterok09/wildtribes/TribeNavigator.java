@@ -323,6 +323,12 @@ public final class TribeNavigator {
         private void finishSearch(ServerLevel level, long now) {
             Search finished = search;
             search = null;
+            if (AiPathfinderCompat.isIntegrationProbe(villager.getUUID())) {
+                WildTribes.LOGGER.info(
+                        "WT_NATIVE_ASTAR_SEARCH_RESULT uuid={} start={} target={} expanded={} open={} success={} pathLength={}",
+                        villager.getUUID(), finished.start, finished.target, finished.expanded,
+                        finished.open.size(), finished.success, finished.result.size());
+            }
             if (finished.success) {
                 path = finished.result;
                 pathIndex = 0;
