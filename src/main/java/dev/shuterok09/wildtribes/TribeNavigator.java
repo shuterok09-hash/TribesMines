@@ -324,6 +324,7 @@ public final class TribeNavigator {
             // does not yet know how to traverse.
             if (villager.blockPosition().distSqr(target) <= 40L * 40L) {
                 status = "VANILLA_FALLBACK";
+                AiPathfinderCompat.markProbe(villager, "wt_pathfinder_native_navigation_fallback");
                 fallbackStarted = now;
                 villager.getNavigation().moveTo(
                         target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D,
