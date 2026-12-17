@@ -38,8 +38,12 @@ public final class TribeDashboardScreen extends Screen {
             state = JsonParser.parseString(json).getAsJsonObject();
             notice = state.has("initialized") && state.get("initialized").getAsBoolean()
                     ? "Поселение синхронизировано" : "Сначала создай племя: /tribes start";
+            JsonArray members = state.has("members") && state.get("members").isJsonArray()
+                    ? state.getAsJsonArray("members") : new JsonArray();
+            if (selectedMember >= members.size()) selectedMember = members.size() - 1;
         } catch (RuntimeException exception) {
             state = new JsonObject();
+            selectedMember = -1;
             notice = "Не удалось прочитать данные мира";
         }
     }
@@ -59,29 +63,33 @@ public final class TribeDashboardScreen extends Screen {
                 .bounds(left + 230, top + 152, 70, 20).build());
 
         addRenderableWidget(Button.builder(Component.literal("Охотник"), b -> assign("hunter"))
-                .bounds(left + 154, top + 6, 90, 20).build());
+                .bounds(left + 154, top + 56, 90, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Собиратель"), b -> assign("gatherer"))
-                .bounds(left + 154, top + 30, 90, 20).build());
+                .bounds(left + 154, top + 75, 90, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Дровосек"), b -> assign("woodcutter"))
-                .bounds(left + 154, top + 54, 90, 20).build());
+                .bounds(left + 154, top + 94, 90, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Страж"), b -> assign("guard"))
-                .bounds(left + 154, top + 78, 90, 20).build());
+                .bounds(left + 154, top + 113, 90, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Строитель"), b -> assign("builder"))
-                .bounds(left + 154, top + 102, 90, 20).build());
+                .bounds(left + 154, top + 132, 90, 18).build());
 
-        JsonArray members = state.has("members") && state.get("members").isJsonArray()
-                ? state.getAsJsonArray("members") : new JsonArray();
-        int listTop = top + 6;
+        JsonArray members = memberArray();
         int count = Math.min(5, members.size());
         for (int i = 0; i < count; i++) {
             final int index = i;
             JsonObject member = members.get(i).getAsJsonObject();
             String name = member.get("name").getAsString();
-            String job = member.get("job").getAsString();
-            addRenderableWidget(Button.builder(Component.literal((selectedMember == i ? "» " : "") + name + " · " + job),
+            int level = member.get("level").getAsInt();
+            addRenderableWidget(Button.builder(
+                            Component.literal((selectedMember == i ? "» " : "") + name + " · ур. " + level),
                             b -> { selectedMember = index; rebuildWidgets(); })
-                    .bounds(left - 148, listTop + i * 27, 142, 22).build());
+                    .bounds(left - 148, top + 56 + i * 19, 142, 18).build());
         }
+    }
+
+    private JsonArray memberArray() {
+        return state.has("members") && state.get("members").isJsonArray()
+                ? state.getAsJsonArray("members") : new JsonArray();
     }
 
     private void request(String kind, String data) {
@@ -107,7 +115,7 @@ public final class TribeDashboardScreen extends Screen {
         if (BaritoneCompat.goTo(x, z)) {
             notice = "Baritone прокладывает путь к лагерю.";
         } else {
-            notice = "Baritone загружен, но API навигации недоступен.";
+            notice = "Baritone не принял команду маршрута.";
         }
     }
 
@@ -121,42 +129,64 @@ public final class TribeDashboardScreen extends Screen {
         graphics.fill(left - 152, top - 32, left + 304, top + 178, 0xFF28372E);
         graphics.centeredText(font, Component.literal("WILD TRIBES"), width / 2, top - 24, 0xFFFFD27A);
 
-        String name = string("name", "Племя не создано");
-        graphics.text(font, Component.literal(name), left - 144, top - 5, 0xFFFFFFFF);
-        graphics.text(font, Component.literal("Население: " + number("population") + "   Уровень: " + number("level")), left + 154, top - 5, 0xFFE7E7E7);
-        graphics.text(font, Component.literal("Еда: " + number("food") + "   Древесина: " + number("wood") + "   Дома: " + number("huts")), left + 154, top - 22, 0xFFFFD27A);
+        graphics.text(font, Component.literal(string("name", "Племя не создано")), left - 144, top - 5, 0xFFFFFFFF);
+        graphics.text(font, Component.literal(
+                "Население: " + number("population") + "   Уровень: " + number("level")),
+                left - 144, top + 12, 0xFFE7E7E7);
+        graphics.text(font, Component.literal(
+                "Еда: " + number("food") + "   Древесина: " + number("wood") + "   Дома: " + number("huts")),
+                left - 144, top + 25, 0xFFFFD27A);
 
-        graphics.text(font, Component.literal("ЖИТЕЛИ"), left - 145, top - 20, 0xFF8CDBA5);
-        JsonArray members = state.has("members") && state.get("members").isJsonArray()
-                ? state.getAsJsonArray("members") : new JsonArray();
+        graphics.text(font, Component.literal("ЖИТЕЛИ"), left - 145, top + 43, 0xFF8CDBA5);
+        JsonArray members = memberArray();
         if (members.isEmpty()) {
-            graphics.text(font, Component.literal("Пока нет работников"), left - 145, top + 8, 0xFFB8C6BD);
-        } else {
-            for (int i = 0; i < Math.min(5, members.size()); i++) {
-                JsonObject member = members.get(i).getAsJsonObject();
-                int y = top + 8 + i * 27;
-                if (i == selectedMember) graphics.fill(left - 148, y - 3, left - 6, y + 23, 0x664F9369);
-                graphics.text(font, Component.literal(member.get("name").getAsString()), left - 143, y, 0xFFFFFFFF);
-                graphics.text(font, Component.literal("Ур. " + member.get("level").getAsInt()
-                        + " · XP " + member.get("xp").getAsInt()), left - 143, y + 10, 0xFFB8C6BD);
-            }
+            graphics.text(font, Component.literal("Пока нет работников"), left - 145, top + 60, 0xFFB8C6BD);
         }
 
-        graphics.text(font, Component.literal("ПРОФЕССИЯ"), left + 154, top - 5, 0xFF8CDBA5);
-        graphics.text(font, Component.literal(selectedMember < 0 ? "Выбери работника" : "Назначить выбранному:"), left + 154, top - 22, 0xFFB8C6BD);
+        JsonObject selected = selectedMember >= 0 && selectedMember < members.size()
+                ? members.get(selectedMember).getAsJsonObject() : null;
+        if (selected != null) {
+            graphics.text(font, Component.literal("ВЫБРАННЫЙ ЖИТЕЛЬ"), left + 154, top + 2, 0xFF8CDBA5);
+            graphics.text(font, Component.literal(selected.get("name").getAsString()
+                    + " · ур. " + selected.get("level").getAsInt()), left + 154, top + 15, 0xFFFFFFFF);
+            graphics.text(font, Component.literal("Задача: " + taskLabel(selected)), left + 154, top + 28, 0xFFE7E7E7);
+            graphics.text(font, Component.literal("Голод: " + number(selected, "hunger")
+                    + "% · Энергия: " + number(selected, "energy") + "%"), left + 154, top + 41, 0xFFFFD27A);
+        } else {
+            graphics.text(font, Component.literal("ВЫБЕРИ ЖИТЕЛЯ"), left + 154, top + 2, 0xFF8CDBA5);
+            graphics.text(font, Component.literal("Чтобы назначить профессию"), left + 154, top + 15, 0xFFB8C6BD);
+            graphics.text(font, Component.literal("или следить за его нуждами."), left + 154, top + 27, 0xFFB8C6BD);
+        }
 
-        String baritoneText = BaritoneCompat.isAvailable() ? "Baritone обнаружен" : "Baritone не установлен";
+        String baritoneText = BaritoneCompat.isAvailable() ? "Baritone: подключён" : "Baritone: не установлен";
         graphics.text(font, Component.literal(baritoneText), left - 145, top + 126,
                 BaritoneCompat.isAvailable() ? 0xFF8CDBA5 : 0xFFFFB36B);
         graphics.text(font, Component.literal(notice), left - 145, top + 145, 0xFFFFFFFF);
     }
 
-    private String string(String key, String fallback) {
-        return state.has(key) ? state.get(key).getAsString() : fallback;
+    private String taskLabel(JsonObject member) {
+        String task = member.has("task") ? member.get("task").getAsString() : "IDLE";
+        return switch (task) {
+            case "TO_WORK" -> "идёт на работу";
+            case "RETURNING" -> "несёт добычу в лагерь";
+            case "RESTING" -> "отдыхает";
+            case "HUNTING" -> "охотится";
+            case "GUARDING" -> "охраняет лагерь";
+            case "BUILDING" -> "строит дом";
+            default -> "ожидает";
+        };
     }
 
     private int number(String key) {
         return state.has(key) ? state.get(key).getAsInt() : 0;
+    }
+
+    private int number(JsonObject object, String key) {
+        return object.has(key) ? object.get(key).getAsInt() : 0;
+    }
+
+    private String string(String key, String fallback) {
+        return state.has(key) ? state.get(key).getAsString() : fallback;
     }
 
     @Override
