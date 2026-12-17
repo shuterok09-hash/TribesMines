@@ -138,18 +138,18 @@ public final class TribeWorkerAI {
             member.taskState = "RESTING";
             member.hasTarget = false;
             member.targetEntityUuid = "";
-            villager.getNavigation().stop();
+            TribeNavigator.stop(villager, member);
         }
     }
 
     private static void restAtCamp(Villager villager, TribeWorldData.MemberRecord member,
                                    TribeWorldData.TribeRecord home) {
         if (villager.distanceToSqr(home.x + 0.5, home.y, home.z + 0.5) > 16.0) {
-            navigate(villager, new BlockPos(home.x, home.y, home.z), 0.9);
+            navigate(villager, new BlockPos(home.x, home.y, home.z), 0.9, member);
             member.taskState = "RESTING";
             return;
         }
-        villager.getNavigation().stop();
+        TribeNavigator.stop(villager, member);
         member.taskState = "RESTING";
         member.energy = Math.min(100, member.energy + 8);
         if (member.energy >= 90 && member.hunger > 20) {
@@ -173,6 +173,7 @@ public final class TribeWorkerAI {
         if (target == null || !level.hasChunkAt(target) || !isWantedResource(level.getBlockState(target), woodcutter)) {
             member.hasTarget = false;
             member.taskState = "IDLE";
+            TribeNavigator.stop(villager, member);
             target = findResource(level, villager, woodcutter);
             if (target == null) {
                 if (now % 80L == 0L) restAtCamp(villager, member, home);
@@ -186,7 +187,10 @@ public final class TribeWorkerAI {
 
         member.taskState = "TO_WORK";
         if (villager.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D) > 4.0) {
-            if (villager.getNavigation().isDone() || now % 40L == 0L) navigate(villager, target, 1.0 + member.level * 0.04);
+            if ("IDLE".equals(member.navigationStatus) || "ARRIVED".equals(member.navigationStatus)
+                    || now % 40L == 0L) {
+                navigate(villager, target, 1.0 + member.level * 0.04, member);
+            }
             return;
         }
 
@@ -197,6 +201,7 @@ public final class TribeWorkerAI {
             return;
         }
 
+        TribeNavigator.stop(villager, member);
         if (woodcutter) {
             level.destroyBlock(target, false, villager);
             member.carriedWood = 4 + Math.min(2, member.level / 3);
@@ -249,9 +254,12 @@ public final class TribeWorkerAI {
                                         TribeWorldData.TribeRecord home, TribeWorldData data) {
         BlockPos camp = new BlockPos(home.x, home.y, home.z);
         if (villager.distanceToSqr(camp.getX() + 0.5D, camp.getY() + 0.5D, camp.getZ() + 0.5D) > 25.0) {
-            if (villager.getNavigation().isDone()) navigate(villager, camp, 1.0);
+            if ("IDLE".equals(member.navigationStatus) || "ARRIVED".equals(member.navigationStatus)) {
+                navigate(villager, camp, 1.0, member);
+            }
             return;
         }
+        TribeNavigator.stop(villager, member);
         data.depositWork(villager.getUUID(), member.carriedFood, member.carriedWood, 8 + member.level * 2);
     }
 
@@ -283,11 +291,12 @@ public final class TribeWorkerAI {
         member.taskState = "HUNTING";
         if (villager.distanceToSqr(target) > 4.0) {
             if (villager.getNavigation().isDone() || now % 30L == 0L) {
-                villager.getNavigation().moveTo(target, 1.05 + member.level * 0.03);
+                navigate(villager, target.blockPosition(), 1.05 + member.level * 0.03, member);
             }
             return;
         }
 
+        TribeNavigator.stop(villager, member);
         if (now - member.lastActionTick >= 30L) {
             member.lastActionTick = now;
             villager.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -303,7 +312,7 @@ public final class TribeWorkerAI {
                 }
                 member.targetEntityUuid = "";
                 member.taskState = "IDLE";
-                villager.getNavigation().stop();
+                TribeNavigator.stop(villager, member);
             }
         }
     }
@@ -323,11 +332,12 @@ public final class TribeWorkerAI {
         member.taskState = "GUARDING";
         if (villager.distanceToSqr(threat) > 4.0) {
             if (villager.getNavigation().isDone() || now % 25L == 0L) {
-                villager.getNavigation().moveTo(threat, 1.1 + member.level * 0.04);
+                navigate(villager, threat.blockPosition(), 1.1 + member.level * 0.04, member);
             }
             return;
         }
 
+        TribeNavigator.stop(villager, member);
         if (now - member.lastActionTick >= 25L) {
             member.lastActionTick = now;
             villager.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -352,10 +362,13 @@ public final class TribeWorkerAI {
         }
         member.taskState = "BUILDING";
         if (villager.distanceToSqr(site.getX() + 0.5D, site.getY() + 0.5D, site.getZ() + 0.5D) > 5.0) {
-            if (villager.getNavigation().isDone()) navigate(villager, site, 0.95);
+            if ("IDLE".equals(member.navigationStatus) || "ARRIVED".equals(member.navigationStatus)) {
+                navigate(villager, site, 0.95, member);
+            }
             return;
         }
 
+        TribeNavigator.stop(villager, member);
         placeHut(level, site);
         home.wood -= 32;
         home.food -= 8;
@@ -434,7 +447,8 @@ public final class TribeWorkerAI {
         level.setBlock(base.offset(2, 2, 4), Blocks.GLASS_PANE.defaultBlockState(), 3);
     }
 
-    private static void navigate(Villager villager, BlockPos target, double speed) {
-        villager.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, speed);
+    private static void navigate(Villager villager, BlockPos target, double speed,
+                                 TribeWorldData.MemberRecord member) {
+        TribeNavigator.moveTo(villager, target, speed, member);
     }
 }
