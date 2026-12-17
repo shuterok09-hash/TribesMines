@@ -28,6 +28,7 @@ public final class AiPathfinderCompat {
     private static final int MAX_ACTIVE_ROUTES = 6;
     private static final int MAX_EXTERNAL_RANGE = 64;
     private static final int STUCK_TICKS = 1_200;
+    private static final int START_CONFIRM_TICKS = 100;
     private static final int MAX_RETRIES = 2;
     private static final double ARRIVAL_DISTANCE_SQR = 4.0D;
     // AI Pathfinder's direct Motion controller can move a Villager by less
@@ -157,7 +158,7 @@ public final class AiPathfinderCompat {
         }
 
         ACTIVE_ROUTES.put(uuid, route);
-        markProbe(villager, "wt_pathfinder_external_started");
+        markProbe(villager, "wt_pathfinder_external_requested");
         publish(member, "CALCULATING");
         return true;
     }
@@ -184,10 +185,8 @@ public final class AiPathfinderCompat {
             // including admin probes that are intentionally outside the roster.
             maintainWorker(villager);
 
-            double distance = villager.distanceToSqr(
-                    route.target.getX() + 0.5D,
-                    route.target.getY(),
-                    route.target.getZ() + 0.5D);
+            long now = level.getGameTime();
+            double distance = distanceToTarget(villager, route.target);
             if (distance <= ARRIVAL_DISTANCE_SQR) {
                 ACTIVE_ROUTES.remove(uuid);
                 markProbe(villager, "wt_pathfinder_external_arrived");
@@ -196,18 +195,40 @@ public final class AiPathfinderCompat {
                 continue;
             }
 
-            Vec3 position = villager.position();
-            // Villager movement per tick can be much smaller than a block.
-            // A 0.02 block² threshold repeatedly restarted valid A* routes.
-            if (position.distanceToSqr(route.lastPosition) > MOVEMENT_PROGRESS_EPSILON_SQR) {
-                route.lastPosition = position;
-                route.lastProgressTick = level.getGameTime();
+            if (!route.externalAccepted) {
+                if (hasExternalMoveTag(level, villager)) {
+                    route.externalAccepted = true;
+                    route.lastProgressTick = now;
+                    route.bestDistanceSqr = distance;
+                    route.status = "MOVING";
+                    markProbe(villager, "wt_pathfinder_external_started");
+                    publish(route.member, route.status);
+                    continue;
+                }
+                if (now - route.lastProgressTick < START_CONFIRM_TICKS) continue;
+
+                ACTIVE_ROUTES.remove(uuid);
+                stopExternal(villager);
+                FALLBACK_GOALS.put(uuid, route.target);
+                markProbe(villager, "wt_pathfinder_fallback");
+                publish(route.member, "VANILLA_FALLBACK");
+                TribeNavigator.moveToFallback(villager, route.target, route.speed, route.member);
+                continue;
+            }
+
+            // Track progress toward the requested destination, not tiny
+            // sideways jitter. This catches routes that keep moving but never
+            // get any closer to their target.
+            if (distance + 0.04D < route.bestDistanceSqr) {
+                route.bestDistanceSqr = distance;
+                route.lastPosition = villager.position();
+                route.lastProgressTick = now;
                 route.status = "MOVING";
                 publish(route.member, route.status);
                 continue;
             }
 
-            if (level.getGameTime() - route.lastProgressTick < STUCK_TICKS) continue;
+            if (now - route.lastProgressTick < STUCK_TICKS) continue;
 
             if (route.retries < MAX_RETRIES && startRoute(level, route)) {
                 route.retries++;
@@ -280,16 +301,28 @@ public final class AiPathfinderCompat {
                 + " run function ai:api/pathfind";
         run(level, request);
 
-        // The datapack adds ai.Move only when it actually accepts the request.
-        // Do not register a phantom external route: otherwise the watchdog can
-        // wait for minutes on an NPC that never began moving.
-        // Confirm acceptance through the datapack tag using an execute
-        // condition. The command result is zero when ai.Move was not added.
-        // This avoids relying on entity-tag accessors that are not exposed by
-        // every supported Minecraft mapping set.
-        int accepted = run(level, "execute as " + selector
-                + " if entity @s[tag=ai.Move] run scoreboard players set @s ai.PathfindingDuration 600");
-        return accepted > 0;
+        // AI Pathfinder may add ai.Move on a later datapack tick. Keep the
+        // request pending and let tick() confirm it asynchronously. The
+        // confirmation window is bounded so rejected requests reach A* promptly.
+        route.externalAccepted = false;
+        route.lastProgressTick = level.getGameTime();
+        route.bestDistanceSqr = distanceToTarget(villager, route.target);
+        return true;
+    }
+
+    private static boolean hasExternalMoveTag(ServerLevel level, Villager villager) {
+        String selector = uuidSelector(villager.getUUID());
+        // A no-op scoreboard write returns a positive result only while the
+        // external datapack's ai.Move tag is present.
+        return run(level, "execute as " + selector
+                + " if entity @s[tag=ai.Move] run scoreboard players add @s ai.PathfindingDuration 0") > 0;
+    }
+
+    private static double distanceToTarget(Villager villager, BlockPos target) {
+        return villager.distanceToSqr(
+                target.getX() + 0.5D,
+                target.getY(),
+                target.getZ() + 0.5D);
     }
 
     private static void stopExternal(Villager villager) {
@@ -370,6 +403,8 @@ public final class AiPathfinderCompat {
         private double speed;
         private Vec3 lastPosition;
         private long lastProgressTick;
+        private double bestDistanceSqr;
+        private boolean externalAccepted;
         private int retries;
         private String status = "CALCULATING";
 
@@ -382,6 +417,7 @@ public final class AiPathfinderCompat {
             this.member = member;
             this.lastPosition = lastPosition;
             this.lastProgressTick = lastProgressTick;
+            this.bestDistanceSqr = distanceToTarget(villager, target);
         }
     }
 }
