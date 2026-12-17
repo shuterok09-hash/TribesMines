@@ -46,11 +46,33 @@ public final class TribeNavigator {
     public static void moveTo(Villager villager, BlockPos target, double speed,
                               TribeWorldData.MemberRecord member) {
         UUID id = villager.getUUID();
+
+        // Prefer the optional datapack navigator. Keep this class' incremental
+        // A* as a true fallback rather than running both movement controllers.
+        if (AiPathfinderCompat.moveTo(villager, target, speed, member)) {
+            Route oldRoute = ROUTES.remove(id);
+            if (oldRoute != null) {
+                villager.getNavigation().stop();
+                villager.getMoveControl().setWantedPosition(
+                        villager.getX(), villager.getY(), villager.getZ(), 0.0D);
+            }
+            return;
+        }
+
+        moveToFallback(villager, target, speed, member);
+    }
+
+    /**
+     * Starts the built-in navigator without calling the optional bridge again.
+     * Used when the external pathfinder is unavailable or has stalled.
+     */
+    static void moveToFallback(Villager villager, BlockPos target, double speed,
+                               TribeWorldData.MemberRecord member) {
+        UUID id = villager.getUUID();
         Route route = ROUTES.get(id);
 
         boolean sameMovingGoal = route != null && route.target.distSqr(target) <= 9.0D;
         if (route == null || !sameMovingGoal || "ARRIVED".equals(route.status)) {
-            villager.getBrain().removeAllBehaviors();
             villager.getNavigation().stop();
             route = new Route(villager, target, speed, member);
             ROUTES.put(id, route);
@@ -62,7 +84,13 @@ public final class TribeNavigator {
         route.publish();
     }
 
+    /** Called every server tick for registered workers only. */
+    public static boolean prepareWorker(Villager villager) {
+        return AiPathfinderCompat.maintainWorker(villager);
+    }
+
     public static void stop(Villager villager, TribeWorldData.MemberRecord member) {
+        AiPathfinderCompat.stop(villager, member);
         ROUTES.remove(villager.getUUID());
         villager.getNavigation().stop();
         villager.getMoveControl().setWantedPosition(
@@ -71,6 +99,7 @@ public final class TribeNavigator {
     }
 
     public static void stop(UUID uuid, TribeWorldData.MemberRecord member) {
+        AiPathfinderCompat.stop(uuid, member);
         Route route = ROUTES.remove(uuid);
         if (route != null) {
             route.villager.getNavigation().stop();
@@ -81,6 +110,7 @@ public final class TribeNavigator {
     }
 
     public static void forget(UUID uuid) {
+        AiPathfinderCompat.forget(uuid);
         ROUTES.remove(uuid);
     }
 
@@ -89,6 +119,7 @@ public final class TribeNavigator {
      * budget prevents a large tribe from monopolizing a server tick.
      */
     public static void tick(MinecraftServer server) {
+        AiPathfinderCompat.tick();
         if (ROUTES.isEmpty()) return;
 
         int remainingBudget = GLOBAL_SEARCH_BUDGET;
