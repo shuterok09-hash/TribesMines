@@ -10,6 +10,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -37,7 +39,8 @@ public final class TribeCommands {
                 .then(Commands.literal("job").then(Commands.argument("job", StringArgumentType.word())
                         .suggests((c, b) -> SharedSuggestionProvider.suggest(JOBS, b))
                         .executes(c -> assignJob(c.getSource(), StringArgumentType.getString(c, "job")))))
-                .then(Commands.literal("debug").requires(source -> source.hasPermission(4))
+                .then(Commands.literal("debug").requires(Commands.hasPermission(
+                        new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                         .then(Commands.literal("pathfinder").executes(c -> debugPathfinder(c.getSource()))))
                 .then(Commands.literal("help").executes(c -> help(c.getSource()))));
     }
