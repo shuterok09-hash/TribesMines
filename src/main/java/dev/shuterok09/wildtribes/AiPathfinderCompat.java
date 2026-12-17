@@ -39,7 +39,7 @@ public final class AiPathfinderCompat {
     private static final Map<UUID, Villager> PREPARED_WORKERS = new HashMap<>();
     private static final Map<UUID, ActiveRoute> ACTIVE_ROUTES = new HashMap<>();
     private static final Map<UUID, BlockPos> FALLBACK_GOALS = new HashMap<>();
-    private static final Set<UUID> EXTERNAL_COMPLETIONS = new HashSet<>();
+    private static final Set<UUID> DEBUG_PROBE_UUIDS = new HashSet<>();
 
     private static boolean warnedAboutCommandFailure;
 
@@ -50,9 +50,14 @@ public final class AiPathfinderCompat {
                 && ModList.get().isLoaded(MOD_ID);
     }
 
-    /** Test/diagnostic hook: true only after the external engine reaches its goal. */
-    static boolean wasExternalRouteCompleted(UUID uuid) {
-        return EXTERNAL_COMPLETIONS.contains(uuid);
+    /** Enables diagnostic scoreboard tags for one explicitly selected admin test entity. */
+    static void trackIntegrationProbe(UUID uuid) {
+        DEBUG_PROBE_UUIDS.add(uuid);
+    }
+
+    /** Active routes are maintained here; this prevents duplicate Brain work in the roster loop. */
+    public static boolean isRouteActive(UUID uuid) {
+        return ACTIVE_ROUTES.containsKey(uuid);
     }
 
     /**
@@ -141,8 +146,6 @@ public final class AiPathfinderCompat {
             stopExternal(current.villager);
             ACTIVE_ROUTES.remove(uuid);
         }
-
-        EXTERNAL_COMPLETIONS.remove(uuid);
         ActiveRoute route = new ActiveRoute(villager, target.immutable(), speed, member,
                 villager.position(), level.getGameTime());
         if (!startRoute(level, route)) {
@@ -177,13 +180,16 @@ public final class AiPathfinderCompat {
             }
             if (!(villager.level() instanceof ServerLevel level)) continue;
 
+            // Keep vanilla goals suppressed for every active external route,
+            // including admin probes that are intentionally outside the roster.
+            maintainWorker(villager);
+
             double distance = villager.distanceToSqr(
                     route.target.getX() + 0.5D,
                     route.target.getY(),
                     route.target.getZ() + 0.5D);
             if (distance <= ARRIVAL_DISTANCE_SQR) {
                 ACTIVE_ROUTES.remove(uuid);
-                EXTERNAL_COMPLETIONS.add(uuid);
                 markProbe(villager, "wt_pathfinder_external_arrived");
                 stopExternal(villager);
                 publish(route.member, "ARRIVED");
@@ -213,7 +219,6 @@ public final class AiPathfinderCompat {
             }
 
             ACTIVE_ROUTES.remove(uuid);
-            EXTERNAL_COMPLETIONS.remove(uuid);
             stopExternal(villager);
             FALLBACK_GOALS.put(uuid, route.target);
             markProbe(villager, "wt_pathfinder_fallback");
@@ -225,7 +230,6 @@ public final class AiPathfinderCompat {
     public static void stop(Villager villager, TribeWorldData.MemberRecord member) {
         UUID uuid = villager.getUUID();
         FALLBACK_GOALS.remove(uuid);
-        EXTERNAL_COMPLETIONS.remove(uuid);
         ActiveRoute route = ACTIVE_ROUTES.remove(uuid);
         if (route != null || PREPARED_WORKERS.get(uuid) == villager) {
             stopExternal(villager);
@@ -238,7 +242,6 @@ public final class AiPathfinderCompat {
 
     public static void stop(UUID uuid, TribeWorldData.MemberRecord member) {
         FALLBACK_GOALS.remove(uuid);
-        EXTERNAL_COMPLETIONS.remove(uuid);
         ActiveRoute route = ACTIVE_ROUTES.remove(uuid);
         Villager villager = route != null ? route.villager : PREPARED_WORKERS.get(uuid);
         if (villager != null) {
@@ -258,7 +261,7 @@ public final class AiPathfinderCompat {
             stopExternal(villager);
         }
         PREPARED_WORKERS.remove(uuid);
-        EXTERNAL_COMPLETIONS.remove(uuid);
+        DEBUG_PROBE_UUIDS.remove(uuid);
     }
 
     private static boolean startRoute(ServerLevel level, ActiveRoute route) {
@@ -292,10 +295,7 @@ public final class AiPathfinderCompat {
     }
 
     private static void markProbe(Villager villager, String tag) {
-        // Diagnostic tags are restricted to the dedicated integration-probe
-        // villager. They are never added to ordinary tribe workers.
-        if (villager.getCustomName() == null
-                || !villager.getCustomName().getString().contains("WildTribesPathfinderProbe")
+        if (!DEBUG_PROBE_UUIDS.contains(villager.getUUID())
                 || !(villager.level() instanceof ServerLevel level)) {
             return;
         }
