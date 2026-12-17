@@ -149,6 +149,8 @@ jobs:
                   'summon minecraft:villager 0.5 61 0.5 '
                   '{Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe"]}'
               )
+              time.sleep(2)
+              cmd("tribes debug pathfinder")
 
               started = False
               arrived = False
