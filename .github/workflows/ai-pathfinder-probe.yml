@@ -29,37 +29,155 @@ jobs:
         run: |
           mkdir -p run/server
           printf 'eula=true\n' > run/server/eula.txt
+          cat > run/server/server.properties <<'PROPERTIES'
+          enable-rcon=true
+          rcon.port=25575
+          rcon.password=wt-test-pass
+          broadcast-rcon-to-ops=false
+          server-port=25566
+          online-mode=false
+          level-type=minecraft:flat
+          generate-structures=false
+          spawn-protection=0
+          view-distance=4
+          simulation-distance=4
+          PROPERTIES
       - name: Test pathfinding on vanilla villagers
         shell: bash
         run: |
-          set -o pipefail
-          {
-            sleep 65
-            echo 'gamerule doDaylightCycle false'
-            echo 'gamerule doMobSpawning false'
-            echo 'fill -4 60 -4 16 60 8 minecraft:stone'
-            echo 'summon minecraft:villager 0.5 61 0.5 {Tags:["wt_test_normal"]}'
-            echo 'summon minecraft:villager 0.5 61 3.5 {NoAI:1b,Tags:["wt_test_noai"]}'
-            sleep 3
-            echo 'say WILDT_TRIBES_PROBE_BEFORE'
-            echo 'data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos'
-            echo 'data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos'
-            echo 'tag @e[tag=wt_test_normal] add ai.pathfinding'
-            echo 'tag @e[tag=wt_test_normal] add ai.CompletePathBeforeUpdating'
-            echo 'tag @e[tag=wt_test_noai] add ai.pathfinding'
-            echo 'tag @e[tag=wt_test_noai] add ai.CompletePathBeforeUpdating'
-            sleep 3
-            echo 'scoreboard players set @e[tag=wt_test_normal] ai.Mode 0'
-            echo 'scoreboard players set @e[tag=wt_test_noai] ai.Mode 0'
-            echo 'execute as @e[tag=wt_test_normal] at @s positioned 12 61 0 run function ai:api/pathfind'
-            echo 'execute as @e[tag=wt_test_noai] at @s positioned 12 61 3 run function ai:api/pathfind'
-            sleep 18
-            echo 'say WILDT_TRIBES_PROBE_AFTER'
-            echo 'data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos'
-            echo 'data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos'
-            echo 'stop'
-          } | timeout 240s ./gradlew --no-daemon runServer 2>&1 | tee ai-pathfinder-villager.log
-      - name: Assert probe output
+          cat > probe_rcon.py <<'PY'
+          import os
+          import socket
+          import struct
+          import subprocess
+          import time
+          from pathlib import Path
+
+          LOG = Path("ai-pathfinder-villager.log")
+          PASSWORD = "wt-test-pass"
+          HOST, PORT = "127.0.0.1", 25575
+
+          class Rcon:
+              def __init__(self):
+                  self.sock = socket.create_connection((HOST, PORT), timeout=3)
+                  self.sock.settimeout(8)
+                  self.next_id = 1
+                  self.send(3, PASSWORD)
+                  response_id, _, _ = self.receive()
+                  if response_id != 1:
+                      raise RuntimeError("RCON authentication rejected")
+
+              def send(self, packet_type, payload):
+                  packet_id = self.next_id
+                  self.next_id += 1
+                  body = struct.pack("<ii", packet_id, packet_type) + payload.encode() + b"\0\0"
+                  self.sock.sendall(struct.pack("<i", len(body)) + body)
+                  return packet_id
+
+              def receive(self):
+                  header = self.read_exact(4)
+                  length = struct.unpack("<i", header)[0]
+                  packet = self.read_exact(length)
+                  packet_id, packet_type = struct.unpack("<ii", packet[:8])
+                  return packet_id, packet_type, packet[8:-2].decode("utf-8", "replace")
+
+              def read_exact(self, size):
+                  chunks = bytearray()
+                  while len(chunks) < size:
+                      chunk = self.sock.recv(size - len(chunks))
+                      if not chunk:
+                          raise ConnectionError("RCON socket closed")
+                      chunks.extend(chunk)
+                  return bytes(chunks)
+
+              def command(self, command):
+                  request_id = self.send(2, command)
+                  while True:
+                      response_id, _, text = self.receive()
+                      if response_id == request_id:
+                          return text
+
+              def close(self):
+                  self.sock.close()
+
+          process = subprocess.Popen(
+              ["./gradlew", "--no-daemon", "runServer"],
+              stdout=LOG.open("w"), stderr=subprocess.STDOUT,
+              env={**os.environ, "JAVA_TOOL_OPTIONS": "-Dfile.encoding=UTF-8"}
+          )
+          rcon = None
+          try:
+              deadline = time.time() + 210
+              while time.time() < deadline:
+                  if process.poll() is not None:
+                      raise RuntimeError(f"runServer exited early with {process.returncode}")
+                  try:
+                      rcon = Rcon()
+                      break
+                  except (OSError, RuntimeError, socket.timeout):
+                      time.sleep(2)
+              if rcon is None:
+                  raise TimeoutError("NeoForge server did not open RCON within 210 seconds")
+
+              def cmd(command):
+                  output = rcon.command(command)
+                  print(f"> {command}\n{output}")
+                  return output
+
+              cmd("gamerule doDaylightCycle false")
+              cmd("gamerule doMobSpawning false")
+              cmd("fill -4 60 -4 16 60 8 minecraft:stone")
+              cmd("fill -4 61 -4 16 65 8 minecraft:air")
+              cmd('summon minecraft:villager 0.5 61 0.5 {Tags:["wt_test_normal"]}')
+              cmd('summon minecraft:villager 0.5 61 3.5 {NoAI:1b,Tags:["wt_test_noai"]}')
+              time.sleep(2)
+              cmd('tag @e[tag=wt_test_normal] add ai.pathfinding')
+              cmd('tag @e[tag=wt_test_normal] add ai.CompletePathBeforeUpdating')
+              cmd('tag @e[tag=wt_test_noai] add ai.pathfinding')
+              cmd('tag @e[tag=wt_test_noai] add ai.CompletePathBeforeUpdating')
+              time.sleep(2)
+              cmd('scoreboard players set @e[tag=wt_test_normal] ai.Mode 0')
+              cmd('scoreboard players set @e[tag=wt_test_noai] ai.Mode 0')
+              cmd('say WILDT_TRIBES_PROBE_BEFORE')
+              before_normal = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos')
+              before_noai = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos')
+              cmd('execute as @e[tag=wt_test_normal] at @s positioned 12 61 0 run function ai:api/pathfind')
+              cmd('execute as @e[tag=wt_test_noai] at @s positioned 12 61 3 run function ai:api/pathfind')
+              time.sleep(15)
+              cmd('say WILDT_TRIBES_PROBE_AFTER')
+              after_normal = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos')
+              after_noai = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos')
+              print("WILDT_TRIBES_PROBE_BEFORE_NORMAL=" + before_normal)
+              print("WILDT_TRIBES_PROBE_BEFORE_NOAI=" + before_noai)
+              print("WILDT_TRIBES_PROBE_AFTER_NORMAL=" + after_normal)
+              print("WILDT_TRIBES_PROBE_AFTER_NOAI=" + after_noai)
+              cmd("stop")
+              process.wait(timeout=45)
+          finally:
+              if rcon:
+                  rcon.close()
+              if process.poll() is None:
+                  process.terminate()
+                  try:
+                      process.wait(timeout=15)
+                  except subprocess.TimeoutExpired:
+                      process.kill()
+                      process.wait()
+
+          LOG.write_text(LOG.read_text(errors="replace") + "\nPROBE_FINISHED\n")
+          PY
+          timeout 300s python3 probe_rcon.py 2>&1 | tee probe-output.log
+      - name: Upload probe logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-pathfinder-villager-probe
+          path: |
+            ai-pathfinder-villager.log
+            probe-output.log
+          if-no-files-found: warn
+          retention-days: 7
+
         if: always()
         run: |
           cat ai-pathfinder-villager.log || true
