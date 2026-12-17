@@ -230,6 +230,9 @@ public final class AiPathfinderCompat {
 
             if (now - route.lastProgressTick < STUCK_TICKS) continue;
 
+            if (route.retries < MAX_RETRIES) {
+                stopExternal(villager);
+            }
             if (route.retries < MAX_RETRIES && startRoute(level, route)) {
                 route.retries++;
                 route.lastPosition = villager.position();
@@ -315,7 +318,7 @@ public final class AiPathfinderCompat {
         // A no-op scoreboard write returns a positive result only while the
         // external datapack's ai.Move tag is present.
         return run(level, "execute as " + selector
-                + " if entity @s[tag=ai.Move] run scoreboard players add @s ai.PathfindingDuration 0") > 0;
+                + " if entity @s[tag=ai.Move] run tag @s add wildtribes.pathfinder_confirmed") > 0;
     }
 
     private static double distanceToTarget(Villager villager, BlockPos target) {
@@ -329,6 +332,7 @@ public final class AiPathfinderCompat {
         if (!isAvailable() || !(villager.level() instanceof ServerLevel level)) return;
         runAs(level, villager, "function ai:zprivate/pathfind/stop");
         runAs(level, villager, "scoreboard players set @s ai.Mode 0");
+        runAs(level, villager, "tag @s remove wildtribes.pathfinder_confirmed");
     }
 
     static void markProbe(Villager villager, String tag) {
