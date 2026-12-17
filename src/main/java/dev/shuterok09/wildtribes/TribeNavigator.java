@@ -39,6 +39,7 @@ public final class TribeNavigator {
     private static final int MAX_VERTICAL_RADIUS = 12;
     private static final int STUCK_TICKS = 70;
     private static final double MAX_NORMALIZED_SPEED = 0.30D;
+    private static int searchStartIndex;
 
     private TribeNavigator() {}
 
@@ -47,8 +48,8 @@ public final class TribeNavigator {
         UUID id = villager.getUUID();
         Route route = ROUTES.get(id);
 
-        if (route == null || !route.target.equals(target)
-                || "ARRIVED".equals(route.status)) {
+        boolean sameMovingGoal = route != null && route.target.distSqr(target) <= 9.0D;
+        if (route == null || !sameMovingGoal || "ARRIVED".equals(route.status)) {
             villager.getBrain().removeAllBehaviors();
             villager.getNavigation().stop();
             route = new Route(villager, target, speed, member);
@@ -93,7 +94,9 @@ public final class TribeNavigator {
         int remainingBudget = GLOBAL_SEARCH_BUDGET;
         List<Route> active = new ArrayList<>(ROUTES.values());
 
-        for (Route route : active) {
+        int startIndex = Math.floorMod(searchStartIndex, active.size());
+        for (int offset = 0; offset < active.size(); offset++) {
+            Route route = active.get((startIndex + offset) % active.size());
             Villager villager = route.villager;
             if (villager.isRemoved() || !villager.isAlive()) {
                 ROUTES.remove(villager.getUUID());
@@ -110,6 +113,7 @@ public final class TribeNavigator {
                 }
             }
         }
+        searchStartIndex = (startIndex + 1) % active.size();
 
         for (Route route : active) {
             if (ROUTES.get(route.villager.getUUID()) != route) continue;
