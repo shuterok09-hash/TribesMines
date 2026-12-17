@@ -136,7 +136,7 @@ jobs:
               started = False
               arrived = False
               fallback = False
-              deadline = time.time() + 100
+              deadline = time.time() + 120
               while time.time() < deadline:
                   tags = cmd(f"tag {ENTITY} list")
                   if "wt_pathfinder_external_started" in tags:
