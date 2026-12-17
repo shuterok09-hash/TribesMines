@@ -16,8 +16,6 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 public final class TribeEvents {
-    private static final boolean PATHFINDER_INTEGRATION_TEST =
-            Boolean.getBoolean("wildtribes.aiPathfinderIntegrationTest");
     private static final AABB PATHFINDER_TEST_AREA =
             new AABB(-16.0, 0.0, -16.0, 16.0, 128.0, 16.0);
     private static final BlockPos PATHFINDER_TEST_TARGET = new BlockPos(6, 61, 0);
@@ -41,9 +39,7 @@ public final class TribeEvents {
 
         // Test-only integration probe. It exercises the exact same public
         // TribeNavigator -> AiPathfinderCompat bridge as a recruited worker.
-        if (PATHFINDER_INTEGRATION_TEST) {
-            tickPathfinderIntegrationProbe(server);
-        }
+        tickPathfinderIntegrationProbe(server);
 
         TribeNavigator.tick(server);
 
