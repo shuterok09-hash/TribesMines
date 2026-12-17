@@ -30,6 +30,23 @@ jobs:
             echo "Unexpanded metadata placeholders found"
             exit 1
           fi
+      - name: Smoke-test client startup
+        shell: bash
+        run: |
+          set +e
+          LIBGL_ALWAYS_SOFTWARE=1 timeout --signal=TERM --kill-after=15s 180s xvfb-run -a ./gradlew --no-daemon runClient > client-smoke.log 2>&1
+          status=$?
+          set -e
+          tail -n 250 client-smoke.log || true
+          grep -q 'Wild Tribes client initialized.' client-smoke.log
+          if grep -Eq 'Cannot register client handler for serverbound payload|Failed to wait for future Client network registry lock|ModLoadingException|The game crashed whilst|Preparing crash report' client-smoke.log; then
+            echo "Client startup reported a fatal mod-loading error"
+            exit 1
+          fi
+          if [ "$status" -ne 0 ] && [ "$status" -ne 124 ] && [ "$status" -ne 143 ]; then
+            echo "Client smoke test exited unexpectedly with status $status"
+            exit "$status"
+          fi
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
