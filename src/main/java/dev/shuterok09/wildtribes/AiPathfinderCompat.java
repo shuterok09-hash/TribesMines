@@ -27,10 +27,13 @@ public final class AiPathfinderCompat {
     private static final String MOD_ID = "mr_pathfinding";
     private static final int MAX_ACTIVE_ROUTES = 6;
     private static final int MAX_EXTERNAL_RANGE = 64;
-    private static final int STUCK_TICKS = 100;
+    private static final int STUCK_TICKS = 240;
     private static final int MAX_RETRIES = 2;
     private static final double ARRIVAL_DISTANCE_SQR = 4.0D;
-    private static final double MOVEMENT_PROGRESS_EPSILON_SQR = 0.0001D;
+    // AI Pathfinder's direct Motion controller can move a Villager by less
+    // than one centimetre per tick. Track any meaningful displacement so the
+    // watchdog doesn't reset a healthy slow route.
+    private static final double MOVEMENT_PROGRESS_EPSILON_SQR = 0.00000001D;
 
     private static final Map<UUID, Villager> PREPARED_WORKERS = new HashMap<>();
     private static final Map<UUID, ActiveRoute> ACTIVE_ROUTES = new HashMap<>();
