@@ -149,7 +149,7 @@ jobs:
 
               import re
               def coords(value):
-                  numbers = re.findall(r"(-?\\d+(?:\\.\\d+)?)d?", value)
+                  numbers = re.findall(r"(-?\d+(?:\.\d+)?)d?", value)
                   if len(numbers) < 3:
                       raise RuntimeError("Could not parse entity coordinates: " + value)
                   return tuple(float(x) for x in numbers[-3:])
