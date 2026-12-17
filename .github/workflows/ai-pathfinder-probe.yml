@@ -126,7 +126,7 @@ jobs:
               cmd("fill -4 60 -4 16 60 8 minecraft:stone")
               cmd("fill -4 61 -4 16 65 8 minecraft:air")
               cmd('summon minecraft:villager 0.5 61 0.5 {Tags:["wt_test_normal"]}')
-              cmd('summon minecraft:villager 0.5 61 3.5 {Tags:["wt_test_brain_disabled"]}')
+              cmd('summon minecraft:villager 0.5 61 3.5 {CustomName:"{\\"text\\":\\"BrainDisabledProbe\\"}",Tags:["wt_test_brain_disabled"]}')
               cmd('summon minecraft:villager 0.5 61 6.5 {NoAI:1b,Tags:["wt_test_noai"]}')
               time.sleep(2)
               cmd('tag @e[tag=wt_test_normal] add ai.pathfinding')
