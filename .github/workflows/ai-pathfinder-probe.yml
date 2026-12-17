@@ -2,8 +2,6 @@ name: AI Pathfinder Villager Probe
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [ "main" ]
   push:
     branches: [ "test/ai-pathfinder-villager" ]
 
@@ -138,13 +136,11 @@ jobs:
               time.sleep(2)
               cmd('scoreboard players set @e[tag=wt_test_normal] ai.Mode 0')
               cmd('scoreboard players set @e[tag=wt_test_noai] ai.Mode 0')
-              cmd('say WILDT_TRIBES_PROBE_BEFORE')
               before_normal = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos')
               before_noai = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos')
               cmd('execute as @e[tag=wt_test_normal] at @s positioned 12 61 0 run function ai:api/pathfind')
               cmd('execute as @e[tag=wt_test_noai] at @s positioned 12 61 3 run function ai:api/pathfind')
               time.sleep(15)
-              cmd('say WILDT_TRIBES_PROBE_AFTER')
               after_normal = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos')
               after_noai = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos')
               print("WILDT_TRIBES_PROBE_BEFORE_NORMAL=" + before_normal)
@@ -167,6 +163,15 @@ jobs:
           LOG.write_text(LOG.read_text(errors="replace") + "\nPROBE_FINISHED\n")
           PY
           timeout 300s python3 probe_rcon.py 2>&1 | tee probe-output.log
+      - name: Assert probe output
+        if: always()
+        run: |
+          cat probe-output.log || true
+          cat ai-pathfinder-villager.log || true
+          grep -q 'PROBE_FINISHED' ai-pathfinder-villager.log
+          grep -q 'WILDT_TRIBES_PROBE_AFTER_NORMAL=' probe-output.log
+          grep -q 'WILDT_TRIBES_PROBE_AFTER_NOAI=' probe-output.log
+          ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|Could not execute function ai:api/pathfind' probe-output.log ai-pathfinder-villager.log
       - name: Upload probe logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -175,20 +180,5 @@ jobs:
           path: |
             ai-pathfinder-villager.log
             probe-output.log
-          if-no-files-found: warn
-          retention-days: 7
-
-        if: always()
-        run: |
-          cat ai-pathfinder-villager.log || true
-          grep -q 'WILDT_TRIBES_PROBE_BEFORE' ai-pathfinder-villager.log
-          grep -q 'WILDT_TRIBES_PROBE_AFTER' ai-pathfinder-villager.log
-          ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|Could not execute function ai:api/pathfind' ai-pathfinder-villager.log
-      - name: Upload probe log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ai-pathfinder-villager-probe
-          path: ai-pathfinder-villager.log
           if-no-files-found: warn
           retention-days: 7
