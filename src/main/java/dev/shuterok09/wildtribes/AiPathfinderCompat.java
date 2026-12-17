@@ -113,6 +113,7 @@ public final class AiPathfinderCompat {
 
         if (villager.blockPosition().distSqr(target) > (long) MAX_EXTERNAL_RANGE * MAX_EXTERNAL_RANGE) {
             FALLBACK_GOALS.put(uuid, target.immutable());
+            markProbe(villager, "wt_pathfinder_fallback");
             return false;
         }
 
@@ -126,6 +127,7 @@ public final class AiPathfinderCompat {
 
         if (current == null && ACTIVE_ROUTES.size() >= MAX_ACTIVE_ROUTES) {
             FALLBACK_GOALS.put(uuid, target.immutable());
+            markProbe(villager, "wt_pathfinder_fallback");
             return false;
         }
 
@@ -140,11 +142,13 @@ public final class AiPathfinderCompat {
         if (!startRoute(level, route)) {
             stopExternal(villager);
             FALLBACK_GOALS.put(uuid, target.immutable());
+            markProbe(villager, "wt_pathfinder_fallback");
             publish(member, "NO_PATH");
             return false;
         }
 
         ACTIVE_ROUTES.put(uuid, route);
+        markProbe(villager, "wt_pathfinder_external_started");
         publish(member, "CALCULATING");
         return true;
     }
@@ -174,6 +178,7 @@ public final class AiPathfinderCompat {
             if (distance <= ARRIVAL_DISTANCE_SQR) {
                 ACTIVE_ROUTES.remove(uuid);
                 EXTERNAL_COMPLETIONS.add(uuid);
+                markProbe(villager, "wt_pathfinder_external_arrived");
                 stopExternal(villager);
                 publish(route.member, "ARRIVED");
                 continue;
@@ -203,6 +208,7 @@ public final class AiPathfinderCompat {
             EXTERNAL_COMPLETIONS.remove(uuid);
             stopExternal(villager);
             FALLBACK_GOALS.put(uuid, route.target);
+            markProbe(villager, "wt_pathfinder_fallback");
             publish(route.member, "VANILLA_FALLBACK");
             TribeNavigator.moveToFallback(villager, route.target, route.speed, route.member);
         }
@@ -271,6 +277,14 @@ public final class AiPathfinderCompat {
         if (!isAvailable() || !(villager.level() instanceof ServerLevel level)) return;
         runAs(level, villager, "function ai:zprivate/pathfind/stop");
         runAs(level, villager, "scoreboard players set @s ai.Mode 0");
+    }
+
+    private static void markProbe(Villager villager, String tag) {
+        if (!Boolean.getBoolean("wildtribes.aiPathfinderIntegrationTest")
+                || !(villager.level() instanceof ServerLevel level)) {
+            return;
+        }
+        runAs(level, villager, "tag @s add " + tag);
     }
 
     private static int movementSpeedScore(double speed) {
