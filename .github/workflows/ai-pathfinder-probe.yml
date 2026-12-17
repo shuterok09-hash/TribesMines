@@ -57,12 +57,12 @@ jobs:
           OUTPUT = Path("bridge-probe-output.log")
           PASSWORD = "wt-test-pass"
           HOST, PORT = "127.0.0.1", 25575
-          ENTITY = '@e[type=minecraft:villager,tag=wt_probe,limit=1]'
+          PROBE_TAGS = [f"wt_probe_{i}" for i in range(1, 4)]
 
           class Rcon:
               def __init__(self):
                   self.sock = socket.create_connection((HOST, PORT), timeout=3)
-                  self.sock.settimeout(8)
+                  self.sock.settimeout(30)
                   self.next_id = 1
                   self.send(3, PASSWORD)
                   response_id, _, _ = self.receive()
@@ -144,41 +144,50 @@ jobs:
                       "Pathfinder probe arena is not safe: "
                       f"floor={floor_check}, feet={feet_check}, head={head_check}"
                   )
-              cmd(
-                  'summon minecraft:villager 0.5 61 0.5 '
-                  '{Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe"]}'
-              )
+              cmd('summon minecraft:villager 0.5 61 0.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_1"]}')
+              cmd('summon minecraft:villager 0.5 61 3.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_2"]}')
+              cmd('summon minecraft:villager 0.5 61 6.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_3"]}')
               time.sleep(2)
-              cmd("tribes debug pathfinder")
+              debug_result = cmd("tribes debug pathfinder")
+              print("WT_BRIDGE_DEBUG_COMMAND=" + debug_result)
 
-              started = False
-              arrived = False
-              fallback = False
-              deadline = time.time() + 120
+              states = {tag: {"started": False, "arrived": False, "fallback": False}
+                        for tag in PROBE_TAGS}
+              deadline = time.time() + 150
               while time.time() < deadline:
-                  tags = cmd(f"tag {ENTITY} list")
-                  if "wt_pathfinder_external_started" in tags:
-                      started = True
-                  if "wt_pathfinder_external_arrived" in tags:
-                      arrived = True
+                  for tag in PROBE_TAGS:
+                      tags = cmd(f"tag @e[type=minecraft:villager,tag={tag},limit=1] list")
+                      if "wt_pathfinder_external_started" in tags:
+                          states[tag]["started"] = True
+                      if "wt_pathfinder_external_arrived" in tags:
+                          states[tag]["arrived"] = True
+                      if "wt_pathfinder_fallback" in tags:
+                          states[tag]["fallback"] = True
+                  if all(state["arrived"] for state in states.values()):
                       break
-                  if "wt_pathfinder_fallback" in tags:
-                      fallback = True
+                  if any(state["fallback"] for state in states.values()):
                       break
                   time.sleep(2)
 
-              final_position = cmd(f"data get entity {ENTITY} Pos")
-              print(f"WT_BRIDGE_STARTED={started}")
-              print(f"WT_BRIDGE_EXTERNAL_ARRIVED={arrived}")
-              print(f"WT_BRIDGE_FALLBACK={fallback}")
-              print(f"WT_BRIDGE_FINAL_POSITION={final_position}")
+              positions = {}
+              for tag in PROBE_TAGS:
+                  positions[tag] = cmd(
+                      f"data get entity @e[type=minecraft:villager,tag={tag},limit=1] Pos"
+                  )
+              started_count = sum(state["started"] for state in states.values())
+              arrived_count = sum(state["arrived"] for state in states.values())
+              fallback_count = sum(state["fallback"] for state in states.values())
+              print(f"WT_BRIDGE_STARTED_COUNT={started_count}")
+              print(f"WT_BRIDGE_EXTERNAL_ARRIVED_COUNT={arrived_count}")
+              print(f"WT_BRIDGE_FALLBACK_COUNT={fallback_count}")
+              print(f"WT_BRIDGE_POSITIONS={positions}")
 
-              if not started:
-                  raise AssertionError("Wild Tribes never started the external AI Pathfinder route")
-              if fallback:
-                  raise AssertionError("The bridge fell back to the internal navigator")
-              if not arrived:
-                  raise AssertionError("The external AI Pathfinder did not reach the interaction radius")
+              if started_count != len(PROBE_TAGS):
+                  raise AssertionError(f"Only {started_count}/3 external routes started: {states}")
+              if fallback_count:
+                  raise AssertionError(f"An external route fell back: {states}")
+              if arrived_count != len(PROBE_TAGS):
+                  raise AssertionError(f"Only {arrived_count}/3 villagers arrived: {states}")
 
               cmd("stop")
               process.wait(timeout=45)
@@ -205,9 +214,10 @@ jobs:
         run: |
           cat bridge-probe-output.log || true
           tail -n 250 ai-pathfinder-integration.log || true
-          grep -q 'WT_BRIDGE_STARTED=True' bridge-probe-output.log
-          grep -q 'WT_BRIDGE_EXTERNAL_ARRIVED=True' bridge-probe-output.log
-          grep -q 'WT_BRIDGE_FALLBACK=False' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_STARTED_COUNT=3' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_EXTERNAL_ARRIVED_COUNT=3' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_FALLBACK_COUNT=0' bridge-probe-output.log
+          test "$(grep -c "Added tag 'wt_pathfinder_external_arrived'" ai-pathfinder-integration.log)" -ge 3
           grep -q 'BRIDGE_PROBE_FINISHED' ai-pathfinder-integration.log
           grep -q "Added tag 'wt_pathfinder_external_arrived'" ai-pathfinder-integration.log
           ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|WT_PATHFINDER_PROBE_TIMEOUT' ai-pathfinder-integration.log
