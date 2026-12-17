@@ -52,12 +52,12 @@ jobs:
           LOG = Path("ai-pathfinder-fallback.log")
           PASSWORD = "wt-fallback-pass"
           HOST, PORT = "127.0.0.1", 25576
-          ENTITY = '@e[type=minecraft:villager,tag=wt_probe,limit=1]'
+          PROBE_TAGS = [f"wt_probe_{i}" for i in range(1, 4)]
 
           class Rcon:
               def __init__(self):
                   self.sock = socket.create_connection((HOST, PORT), timeout=3)
-                  self.sock.settimeout(8)
+                  self.sock.settimeout(30)
                   self.next_id = 1
                   self.send(3, PASSWORD)
                   response_id, _, _ = self.receive()
@@ -134,58 +134,70 @@ jobs:
               if not all("1" in value for value in checks):
                   raise AssertionError("Fallback arena failed floor/headroom validation: " + repr(checks))
 
-              cmd(
-                  'summon minecraft:villager 0.5 61 0.5 '
-                  '{Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe"]}'
-              )
+              cmd('summon minecraft:villager 0.5 61 0.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_1"]}')
+              cmd('summon minecraft:villager 0.5 61 3.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_2"]}')
+              cmd('summon minecraft:villager 0.5 61 6.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_3"]}')
               time.sleep(2)
               debug_result = cmd("tribes debug pathfinder")
               print("WT_FALLBACK_DEBUG_COMMAND=" + debug_result)
 
-              internal_started = False
-              internal_arrived = False
-              internal_failed = False
-              native_navigation_fallback = False
-              external_started = False
+              states = {
+                  tag: {
+                      "started": False, "arrived": False, "failed": False,
+                      "native_navigation": False, "external_started": False,
+                  }
+                  for tag in PROBE_TAGS
+              }
               deadline = time.time() + 150
               while time.time() < deadline:
-                  tags = cmd(f"tag {ENTITY} list")
-                  if "wt_pathfinder_internal_astar_started" in tags:
-                      internal_started = True
-                  if "wt_pathfinder_internal_astar_arrived" in tags:
-                      internal_arrived = True
+                  for tag in PROBE_TAGS:
+                      tags = cmd(f"tag @e[type=minecraft:villager,tag={tag},limit=1] list")
+                      if "wt_pathfinder_internal_astar_started" in tags:
+                          states[tag]["started"] = True
+                      if "wt_pathfinder_internal_astar_arrived" in tags:
+                          states[tag]["arrived"] = True
+                      if "wt_pathfinder_internal_astar_failed" in tags:
+                          states[tag]["failed"] = True
+                      if "wt_pathfinder_native_navigation_fallback" in tags:
+                          states[tag]["native_navigation"] = True
+                      if "wt_pathfinder_external_started" in tags:
+                          states[tag]["external_started"] = True
+                  if all(state["arrived"] for state in states.values()):
                       break
-                  if "wt_pathfinder_internal_astar_failed" in tags:
-                      internal_failed = True
-                      break
-                  if "wt_pathfinder_native_navigation_fallback" in tags:
-                      native_navigation_fallback = True
-                      break
-                  if "wt_pathfinder_external_started" in tags:
-                      external_started = True
+                  if any(state["failed"] or state["native_navigation"] or state["external_started"]
+                         for state in states.values()):
                       break
                   time.sleep(2)
 
-              final_position = cmd(f"data get entity {ENTITY} Pos")
-              print(f"WT_FALLBACK_INTERNAL_STARTED={internal_started}")
-              print(f"WT_FALLBACK_INTERNAL_ARRIVED={internal_arrived}")
-              print(f"WT_FALLBACK_INTERNAL_FAILED={internal_failed}")
-              print(f"WT_FALLBACK_NATIVE_NAVIGATION={native_navigation_fallback}")
-              print(f"WT_FALLBACK_EXTERNAL_STARTED={external_started}")
-              print(f"WT_FALLBACK_FINAL_POSITION={final_position}")
+              positions = {}
+              for tag in PROBE_TAGS:
+                  positions[tag] = cmd(
+                      f"data get entity @e[type=minecraft:villager,tag={tag},limit=1] Pos"
+                  )
+              started_count = sum(state["started"] for state in states.values())
+              arrived_count = sum(state["arrived"] for state in states.values())
+              failed_count = sum(state["failed"] for state in states.values())
+              native_count = sum(state["native_navigation"] for state in states.values())
+              external_count = sum(state["external_started"] for state in states.values())
+              print(f"WT_FALLBACK_INTERNAL_STARTED_COUNT={started_count}")
+              print(f"WT_FALLBACK_INTERNAL_ARRIVED_COUNT={arrived_count}")
+              print(f"WT_FALLBACK_INTERNAL_FAILED_COUNT={failed_count}")
+              print(f"WT_FALLBACK_NATIVE_NAVIGATION_COUNT={native_count}")
+              print(f"WT_FALLBACK_EXTERNAL_STARTED_COUNT={external_count}")
+              print(f"WT_FALLBACK_POSITIONS={positions}")
 
               if "Внешний движок: false" not in debug_result:
                   raise AssertionError("AI Pathfinder was not disabled for the fallback test")
-              if external_started:
-                  raise AssertionError("External AI Pathfinder unexpectedly started without its mod")
-              if internal_failed:
-                  raise AssertionError("Built-in A* reported that it could not find a route")
-              if native_navigation_fallback:
-                  raise AssertionError("The test passed only by using vanilla Villager navigation, not Wild Tribes A*")
-              if not internal_started:
-                  raise AssertionError("Built-in A* did not start")
-              if not internal_arrived:
-                  raise AssertionError("Built-in A* did not reach the interaction radius")
+              if external_count:
+                  raise AssertionError(f"External AI Pathfinder unexpectedly started: {states}")
+              if failed_count:
+                  raise AssertionError(f"Built-in A* could not find all routes: {states}")
+              if native_count:
+                  raise AssertionError(f"Route relied on vanilla navigation instead of Wild Tribes A*: {states}")
+              if started_count != len(PROBE_TAGS):
+                  raise AssertionError(f"Only {started_count}/3 internal routes started: {states}")
+              if arrived_count != len(PROBE_TAGS):
+                  raise AssertionError(f"Only {arrived_count}/3 internal routes arrived: {states}")
 
               cmd("stop")
               process.wait(timeout=45)
@@ -208,11 +220,11 @@ jobs:
         run: |
           cat fallback-probe-output.log || true
           tail -n 250 ai-pathfinder-fallback.log || true
-          grep -q 'WT_FALLBACK_INTERNAL_STARTED=True' fallback-probe-output.log
-          grep -q 'WT_FALLBACK_INTERNAL_ARRIVED=True' fallback-probe-output.log
-          grep -q 'WT_FALLBACK_INTERNAL_FAILED=False' fallback-probe-output.log
-          grep -q 'WT_FALLBACK_NATIVE_NAVIGATION=False' fallback-probe-output.log
-          grep -q 'WT_FALLBACK_EXTERNAL_STARTED=False' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_INTERNAL_STARTED_COUNT=3' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_INTERNAL_ARRIVED_COUNT=3' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_INTERNAL_FAILED_COUNT=0' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_NATIVE_NAVIGATION_COUNT=0' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_EXTERNAL_STARTED_COUNT=0' fallback-probe-output.log
           grep -q 'FALLBACK_PROBE_FINISHED' ai-pathfinder-fallback.log
           ! grep -q 'AI Pathfinder 1.1.1 (mr_pathfinding)' ai-pathfinder-fallback.log
           ! grep -Eq 'WT_PATHFINDER_PROBE_TIMEOUT|Exception in server tick loop' ai-pathfinder-fallback.log
