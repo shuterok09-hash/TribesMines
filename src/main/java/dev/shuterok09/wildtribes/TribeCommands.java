@@ -4,6 +4,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
+import net.minecraft.core.BlockPos;
+
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
@@ -13,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 public final class TribeCommands {
@@ -34,6 +37,8 @@ public final class TribeCommands {
                 .then(Commands.literal("job").then(Commands.argument("job", StringArgumentType.word())
                         .suggests((c, b) -> SharedSuggestionProvider.suggest(JOBS, b))
                         .executes(c -> assignJob(c.getSource(), StringArgumentType.getString(c, "job")))))
+                .then(Commands.literal("debug").requires(source -> source.hasPermission(4))
+                        .then(Commands.literal("pathfinder").executes(c -> debugPathfinder(c.getSource()))))
                 .then(Commands.literal("help").executes(c -> help(c.getSource()))));
     }
 
@@ -132,6 +137,33 @@ public final class TribeCommands {
         villager.setCustomName(Component.literal(display));
         villager.setCustomNameVisible(true);
         source.sendSuccess(() -> Component.literal("§a" + display + " — работа назначена."), false);
+        return 1;
+    }
+
+    /**
+     * Operator-only integration probe. It exercises the exact navigator used
+     * by tribe workers without adding a world scan or an always-on test hook.
+     * The command is intentionally omitted from /tribes help.
+     */
+    private int debugPathfinder(CommandSourceStack source) {
+        ServerLevel level = source.getServer().overworld();
+        Villager villager = level.getEntitiesOfClass(Villager.class,
+                new AABB(-64.0, 0.0, -64.0, 64.0, 256.0, 64.0),
+                v -> v.getCustomName() != null
+                        && v.getCustomName().getString().contains("WildTribesPathfinderProbe"))
+                .stream().findFirst().orElse(null);
+        if (villager == null) {
+            source.sendFailure(Component.literal("Не найден WildTribesPathfinderProbe в тестовой зоне."));
+            return 0;
+        }
+
+        AiPathfinderCompat.trackIntegrationProbe(villager.getUUID());
+        TribeWorldData.MemberRecord probe = new TribeWorldData.MemberRecord(
+                villager.getUUID().toString(), "AI Pathfinder integration probe", "gatherer");
+        TribeNavigator.moveTo(villager, new BlockPos(6, 61, 0), 1.0D, probe);
+
+        source.sendSuccess(() -> Component.literal(
+                "AI Pathfinder probe запущен. Внешний движок: " + AiPathfinderCompat.isAvailable()), false);
         return 1;
     }
 
