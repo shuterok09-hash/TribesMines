@@ -1,23 +1,36 @@
 # Wild Tribes
 
-A single-player tribal survival and village simulation mod for Minecraft 26.2 on NeoForge.
+Wild Tribes is a single-player tribal survival and society simulation mod for Minecraft 26.2 / NeoForge.
 
-## Development status
+## Current milestone (0.1.0)
 
-The first playable foundation is being built: persistent tribe simulation, eight rival tribes, a 750 x 750 world border, villager recruitment, and job assignment commands.
+- Persistent world-level tribe data.
+- One player tribe and eight rival tribes.
+- Rival tribes simulate food, wood, population, huts, strength, and occasional raids even while their chunks are unloaded.
+- The /tribes start command creates the simulation and applies a 750 x 750 vanilla world border centered on the player.
+- The /tribes status command shows population, resources, ranking, and recent events.
+- The /tribes recruit command recruits the nearest adult vanilla villager for 5 food.
+- The /tribes job command assigns a role to the nearest recruited villager.
+- Recruited villagers are tracked by UUID and removed from the roster when they die.
 
-## Requirements
+## Build
 
-- Minecraft 26.2
-- NeoForge 26.2.0.95
-- Java 25
-- Gradle wrapper (Gradle 9.2.1)
+Requirements: Java 25. On Windows run .\gradlew.bat build. On Linux/macOS run ./gradlew build.
+The jar is produced in build/libs/.
 
-## Commands
+## In-game quick start
 
-- `/tribes start` — initialize the world and create the player's tribe plus rival tribes.
-- `/tribes status` — show population, resources, and rival standings.
-- `/tribes recruit` — recruit the nearest unclaimed vanilla villager.
-- `/tribes job <hunter|gatherer|woodcutter|guard>` — assign a job to the nearest tribe member.
+1. Create a new world.
+2. Run /tribes start.
+3. Bring a vanilla adult villager close and run /tribes recruit.
+4. Assign the nearest recruited villager a role with /tribes job hunter.
+5. Run /tribes status to view your settlement and rival standings.
 
-This is an early development build. World generation, physical NPC construction, diplomacy, and advanced AI are planned for later milestones.
+The world border is currently a vanilla world border, not a physical bedrock wall. Physical walls, biome-aware settlement placement, actual work-site AI, construction plans, diplomacy, and advanced NPC pathfinding are planned for later milestones.
+
+## Technical direction
+
+- Native NeoForge saved data for persistence.
+- Server-side simulation for unloaded rival settlements.
+- Vanilla villager entities for the first playable slice.
+- A modular NPC brain/navigation layer will be introduced after the foundation is verified.
