@@ -285,7 +285,7 @@ public final class AiPathfinderCompat {
         // Diagnostic tags are restricted to the dedicated integration-probe
         // villager. They are never added to ordinary tribe workers.
         if (villager.getCustomName() == null
-                || !"WildTribesPathfinderProbe".equals(villager.getCustomName().getString())
+                || !villager.getCustomName().getString().contains("WildTribesPathfinderProbe")
                 || !(villager.level() instanceof ServerLevel level)) {
             return;
         }
