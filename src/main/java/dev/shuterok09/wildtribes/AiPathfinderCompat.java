@@ -86,10 +86,10 @@ public final class AiPathfinderCompat {
 
         // Villager Brain tasks can restart after a tick. The tested integration
         // requires suppressing them while the worker is under tribe control.
+        // The datapack mode is initialized to idle once above, so no scoreboard
+        // command is needed on every tick.
         villager.getBrain().removeAllBehaviors();
         villager.getNavigation().stop();
-        runAs(level, villager,
-                "execute unless score @s ai.Mode matches 0 run scoreboard players set @s ai.Mode 0");
         return true;
     }
 
