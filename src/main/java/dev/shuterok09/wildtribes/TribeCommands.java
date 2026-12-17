@@ -4,15 +4,20 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
+import net.minecraft.core.BlockPos;
+
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 public final class TribeCommands {
@@ -34,6 +39,9 @@ public final class TribeCommands {
                 .then(Commands.literal("job").then(Commands.argument("job", StringArgumentType.word())
                         .suggests((c, b) -> SharedSuggestionProvider.suggest(JOBS, b))
                         .executes(c -> assignJob(c.getSource(), StringArgumentType.getString(c, "job")))))
+                .then(Commands.literal("debug").requires(Commands.hasPermission(
+                        new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
+                        .then(Commands.literal("pathfinder").executes(c -> debugPathfinder(c.getSource()))))
                 .then(Commands.literal("help").executes(c -> help(c.getSource()))));
     }
 
@@ -133,6 +141,42 @@ public final class TribeCommands {
         villager.setCustomNameVisible(true);
         source.sendSuccess(() -> Component.literal("§a" + display + " — работа назначена."), false);
         return 1;
+    }
+
+    /**
+     * Operator-only integration probe. It exercises the exact navigator used
+     * by tribe workers without adding a world scan or an always-on test hook.
+     * The command is intentionally omitted from /tribes help.
+     */
+    private int debugPathfinder(CommandSourceStack source) {
+        ServerLevel level = source.getServer().overworld();
+        List<Villager> probes = level.getEntitiesOfClass(Villager.class,
+                new AABB(-64.0, 0.0, -64.0, 64.0, 256.0, 64.0),
+                v -> v.getCustomName() != null
+                        && v.getCustomName().getString().contains("WildTribesPathfinderProbe"));
+        if (probes.isEmpty()) {
+            source.sendFailure(Component.literal("Не найден WildTribesPathfinderProbe в тестовой зоне."));
+            return 0;
+        }
+
+        // Give each probe a parallel lane so routes test concurrency without
+        // making villagers compete for the same final block.
+        for (Villager villager : probes) {
+            AiPathfinderCompat.trackIntegrationProbe(villager.getUUID());
+            TribeWorldData.MemberRecord probe = new TribeWorldData.MemberRecord(
+                    villager.getUUID().toString(), "AI Pathfinder integration probe", "gatherer");
+            BlockPos target = new BlockPos(
+                    villager.blockPosition().getX() + 6,
+                    villager.blockPosition().getY(),
+                    villager.blockPosition().getZ());
+            TribeNavigator.moveTo(villager, target, 1.0D, probe);
+        }
+
+        int count = probes.size();
+        boolean external = AiPathfinderCompat.isAvailable();
+        source.sendSuccess(() -> Component.literal(
+                "AI Pathfinder probe запущен для " + count + " NPC. Внешний движок: " + external), false);
+        return count;
     }
 
     private int help(CommandSourceStack source) {

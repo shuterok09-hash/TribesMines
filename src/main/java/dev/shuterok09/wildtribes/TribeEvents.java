@@ -13,6 +13,13 @@ public final class TribeEvents {
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
+
+        // Brain suppression is maintained for registered tribe workers only.
+        // Active external routes are maintained by AiPathfinderCompat itself.
+        for (ServerLevel level : server.getAllLevels()) {
+            TribeWorkerAI.maintainWorkerBrains(level);
+        }
+
         TribeNavigator.tick(server);
 
         if (++tickCounter < 10) return;
@@ -21,7 +28,6 @@ public final class TribeEvents {
         long day = server.overworld().getLevelData().getGameTime() / 24000L;
         data.simulateUntilDay(day, server.overworld().getSeed());
 
-        // NPCs keep working in every loaded dimension using their real entity navigation.
         for (ServerLevel level : server.getAllLevels()) {
             TribeWorkerAI.tick(level);
         }

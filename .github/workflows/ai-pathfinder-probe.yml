@@ -1,0 +1,262 @@
+name: AI Pathfinder Bridge Integration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "feature/worker-ai-pathfinder" ]
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Inspect exact optional AI Pathfinder artifact
+        run: ./gradlew --no-daemon --no-configuration-cache inspectAiPathfinder
+      - name: Prepare headless NeoForge server
+        run: |
+          mkdir -p run
+          printf 'eula=true\n' > run/eula.txt
+          cat > run/server.properties <<'PROPERTIES'
+          enable-rcon=true
+          rcon.port=25575
+          rcon.password=wt-test-pass
+          broadcast-rcon-to-ops=false
+          server-port=25566
+          online-mode=false
+          generate-structures=false
+          spawn-protection=0
+          view-distance=4
+          simulation-distance=4
+          pause-when-empty-seconds=0
+          PROPERTIES
+      - name: Exercise Wild Tribes to AI Pathfinder bridge
+        shell: bash
+        run: |
+          cat > bridge_probe.py <<'PY'
+          import os
+          import socket
+          import struct
+          import subprocess
+          import time
+          from pathlib import Path
+
+          LOG = Path("ai-pathfinder-integration.log")
+          OUTPUT = Path("bridge-probe-output.log")
+          PASSWORD = "wt-test-pass"
+          HOST, PORT = "127.0.0.1", 25575
+          PROBE_TAGS = [f"wt_probe_{i}" for i in range(1, 4)]
+
+          class Rcon:
+              def __init__(self):
+                  self.sock = socket.create_connection((HOST, PORT), timeout=3)
+                  self.sock.settimeout(30)
+                  self.next_id = 1
+                  self.send(3, PASSWORD)
+                  response_id, _, _ = self.receive()
+                  if response_id != 1:
+                      raise RuntimeError("RCON authentication rejected")
+
+              def send(self, packet_type, payload):
+                  packet_id = self.next_id
+                  self.next_id += 1
+                  body = struct.pack("<ii", packet_id, packet_type) + payload.encode() + b"\0\0"
+                  self.sock.sendall(struct.pack("<i", len(body)) + body)
+                  return packet_id
+
+              def read_exact(self, size):
+                  chunks = bytearray()
+                  while len(chunks) < size:
+                      chunk = self.sock.recv(size - len(chunks))
+                      if not chunk:
+                          raise ConnectionError("RCON socket closed")
+                      chunks.extend(chunk)
+                  return bytes(chunks)
+
+              def receive(self):
+                  length = struct.unpack("<i", self.read_exact(4))[0]
+                  packet = self.read_exact(length)
+                  packet_id, packet_type = struct.unpack("<ii", packet[:8])
+                  return packet_id, packet_type, packet[8:-2].decode("utf-8", "replace")
+
+              def command(self, command):
+                  request_id = self.send(2, command)
+                  while True:
+                      response_id, _, result = self.receive()
+                      if response_id == request_id:
+                          return result
+
+              def close(self):
+                  self.sock.close()
+
+          process = subprocess.Popen(
+              ["./gradlew", "--no-daemon", "runServer"],
+              stdout=LOG.open("w"), stderr=subprocess.STDOUT,
+              env={**os.environ, "JAVA_TOOL_OPTIONS": "-Dfile.encoding=UTF-8"},
+          )
+          rcon = None
+          try:
+              deadline = time.time() + 210
+              while time.time() < deadline:
+                  if process.poll() is not None:
+                      raise RuntimeError(f"runServer exited early with {process.returncode}")
+                  try:
+                      rcon = Rcon()
+                      break
+                  except (OSError, RuntimeError, socket.timeout):
+                      time.sleep(2)
+              if rcon is None:
+                  raise TimeoutError("NeoForge server did not open RCON within 210 seconds")
+
+              def cmd(command):
+                  result = rcon.command(command)
+                  print(f"> {command}\n{result}")
+                  return result
+
+              cmd("forceload add -16 -16 16 16")
+              # Keep every fill below Minecraft's 32,768-block command limit.
+              cmd("fill -8 60 -8 16 60 8 minecraft:stone")
+              cmd("fill -8 61 -8 16 70 8 minecraft:air")
+              cmd("scoreboard objectives add wtProbe dummy")
+              cmd("scoreboard players set #floor wtProbe 0")
+              cmd("scoreboard players set #feet wtProbe 0")
+              cmd("scoreboard players set #head wtProbe 0")
+              cmd("execute if block 0 60 0 minecraft:stone run scoreboard players set #floor wtProbe 1")
+              cmd("execute if block 0 61 0 minecraft:air run scoreboard players set #feet wtProbe 1")
+              cmd("execute if block 0 62 0 minecraft:air run scoreboard players set #head wtProbe 1")
+              floor_check = cmd("scoreboard players get #floor wtProbe")
+              feet_check = cmd("scoreboard players get #feet wtProbe")
+              head_check = cmd("scoreboard players get #head wtProbe")
+              if not all("1" in value for value in (floor_check, feet_check, head_check)):
+                  raise AssertionError(
+                      "Pathfinder probe arena is not safe: "
+                      f"floor={floor_check}, feet={feet_check}, head={head_check}"
+                  )
+              cmd('summon minecraft:villager 0.5 61 0.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_1"]}')
+              cmd('summon minecraft:villager 0.5 61 3.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_2"]}')
+              cmd('summon minecraft:villager 0.5 61 6.5 {Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe_3"]}')
+              time.sleep(2)
+              debug_result = cmd("tribes debug pathfinder")
+              print("WT_BRIDGE_DEBUG_COMMAND=" + debug_result)
+
+              states = {
+                  tag: {
+                      "external_started": False, "external_arrived": False,
+                      "fallback": False, "internal_started": False,
+                      "internal_arrived": False, "internal_failed": False,
+                      "native_fallback": False,
+                  }
+                  for tag in PROBE_TAGS
+              }
+              deadline = time.time() + 150
+              while time.time() < deadline:
+                  for tag in PROBE_TAGS:
+                      tags = cmd(f"tag @e[type=minecraft:villager,tag={tag},limit=1] list")
+                      if "wt_pathfinder_external_started" in tags:
+                          states[tag]["external_started"] = True
+                      if "wt_pathfinder_external_arrived" in tags:
+                          states[tag]["external_arrived"] = True
+                      if "wt_pathfinder_fallback" in tags:
+                          states[tag]["fallback"] = True
+                      if "wt_pathfinder_internal_astar_started" in tags:
+                          states[tag]["internal_started"] = True
+                      if "wt_pathfinder_internal_astar_arrived" in tags:
+                          states[tag]["internal_arrived"] = True
+                      if "wt_pathfinder_internal_astar_failed" in tags:
+                          states[tag]["internal_failed"] = True
+                      if "wt_pathfinder_native_navigation_fallback" in tags:
+                          states[tag]["native_fallback"] = True
+                  if all(state["external_arrived"] or state["internal_arrived"]
+                         for state in states.values()):
+                      break
+                  if any(state["internal_failed"] or state["native_fallback"]
+                         for state in states.values()):
+                      break
+                  time.sleep(2)
+
+              positions = {}
+              for tag in PROBE_TAGS:
+                  positions[tag] = cmd(
+                      f"data get entity @e[type=minecraft:villager,tag={tag},limit=1] Pos"
+                  )
+              started_count = sum(state["external_started"] for state in states.values())
+              external_arrived_count = sum(state["external_arrived"] for state in states.values())
+              internal_arrived_count = sum(state["internal_arrived"] for state in states.values())
+              arrived_count = sum(
+                  state["external_arrived"] or state["internal_arrived"]
+                  for state in states.values()
+              )
+              fallback_count = sum(state["fallback"] for state in states.values())
+              internal_failed_count = sum(state["internal_failed"] for state in states.values())
+              native_fallback_count = sum(state["native_fallback"] for state in states.values())
+              print(f"WT_BRIDGE_STARTED_COUNT={started_count}")
+              print(f"WT_BRIDGE_ARRIVED_COUNT={arrived_count}")
+              print(f"WT_BRIDGE_EXTERNAL_ARRIVED_COUNT={external_arrived_count}")
+              print(f"WT_BRIDGE_INTERNAL_ARRIVED_COUNT={internal_arrived_count}")
+              print(f"WT_BRIDGE_FALLBACK_COUNT={fallback_count}")
+              print(f"WT_BRIDGE_INTERNAL_FAILED_COUNT={internal_failed_count}")
+              print(f"WT_BRIDGE_NATIVE_FALLBACK_COUNT={native_fallback_count}")
+              print(f"WT_BRIDGE_POSITIONS={positions}")
+
+              if external_arrived_count < 1:
+                  raise AssertionError(f"AI Pathfinder did not complete any route: {states}")
+              if arrived_count != len(PROBE_TAGS):
+                  raise AssertionError(f"Only {arrived_count}/3 villagers reached their targets: {states}")
+              if internal_failed_count or native_fallback_count:
+                  raise AssertionError(f"Fallback navigation failed or used vanilla movement: {states}")
+
+              cmd("stop")
+              process.wait(timeout=45)
+          finally:
+              if rcon:
+                  rcon.close()
+              if process.poll() is None:
+                  process.terminate()
+                  try:
+                      process.wait(timeout=15)
+                  except subprocess.TimeoutExpired:
+                      process.kill()
+                      process.wait()
+
+          OUTPUT.write_text(
+              f"started_count={started_count}\narrived_count={arrived_count}\n"
+              f"fallback_count={fallback_count}\npositions={positions}\n"
+          )
+          LOG.write_text(LOG.read_text(errors="replace") + "\nBRIDGE_PROBE_FINISHED\n")
+          PY
+          timeout 360s python3 bridge_probe.py 2>&1 | tee bridge-probe-output.log
+      - name: Assert bridge integration logs
+        if: always()
+        run: |
+          cat bridge-probe-output.log || true
+          tail -n 250 ai-pathfinder-integration.log || true
+          grep -q 'WT_BRIDGE_ARRIVED_COUNT=3' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_EXTERNAL_ARRIVED_COUNT=' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_INTERNAL_FAILED_COUNT=0' bridge-probe-output.log
+          grep -q 'WT_BRIDGE_NATIVE_FALLBACK_COUNT=0' bridge-probe-output.log
+          test "$(grep -c "Added tag 'wt_pathfinder_external_arrived'" ai-pathfinder-integration.log)" -ge 1
+          grep -q 'BRIDGE_PROBE_FINISHED' ai-pathfinder-integration.log
+          grep -q "Added tag 'wt_pathfinder_external_arrived'" ai-pathfinder-integration.log
+          ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|WT_PATHFINDER_PROBE_TIMEOUT' ai-pathfinder-integration.log
+      - name: Upload integration logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-pathfinder-bridge-integration
+          path: |
+            ai-pathfinder-integration.log
+            bridge-probe-output.log
+          if-no-files-found: warn
+          retention-days: 7

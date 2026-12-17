@@ -4,6 +4,20 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.150'
     id 'idea'
 }
+repositories {
+    maven { url = 'https://api.modrinth.com/maven' }
+}
+configurations {
+    aiPathfinderProbe
+}
+dependencies {
+    // Optional runtime integration. The Gradle switch is used only by CI to
+    // prove the built-in A* fallback still works without the external mod.
+    if (!providers.gradleProperty("wtDisableAiPathfinder").isPresent()) {
+        runtimeOnly 'maven.modrinth:3tZhmiwq:YVDNpPMk'
+    }
+    aiPathfinderProbe 'maven.modrinth:3tZhmiwq:YVDNpPMk'
+}
 version = mod_version
 group = mod_group_id
 base { archivesName = mod_id }
@@ -44,5 +58,33 @@ publishing {
     }
     repositories {
         maven { url "file://\${project.projectDir}/repo" }
+    }
+}
+
+
+tasks.register('inspectAiPathfinder') {
+    doLast {
+        def pathfinder = configurations.aiPathfinderProbe.singleFile
+        if (!pathfinder.exists()) {
+            throw new GradleException('AI Pathfinder runtime artifact was not resolved')
+        }
+        println "AI_PATHFINDER_JAR=${pathfinder.absolutePath}"
+        zipTree(pathfinder).matching {
+            include 'META-INF/neoforge.mods.toml'
+            include 'META-INF/mods.toml'
+            include 'META-INF/jarjar/metadata.json'
+            include 'fabric.mod.json'
+            include 'data/minecraft/tags/function/*.json'
+            include 'data/ai/function/global/*.mcfunction'
+            include 'data/ai/function/api/*.mcfunction'
+            include 'data/ai/function/zprivate/entity/set_value/*.mcfunction'
+            include 'data/ai/function/zprivate/pathfind/*.mcfunction'
+            include 'data/ai/tags/function/*.json'
+            include 'data/astar/function/load.mcfunction'
+            include 'data/astar/function/tick.mcfunction'
+        }.files.sort { it.path }.each { file ->
+            println "===== PATHFINDER_ENTRY: ${file.path} ====="
+            file.eachLine { line -> println line }
+        }
     }
 }

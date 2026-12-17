@@ -46,6 +46,29 @@ public final class TribeNavigator {
     public static void moveTo(Villager villager, BlockPos target, double speed,
                               TribeWorldData.MemberRecord member) {
         UUID id = villager.getUUID();
+
+        // Prefer the optional datapack navigator. Keep this class' incremental
+        // A* as a true fallback rather than running both movement controllers.
+        if (AiPathfinderCompat.moveTo(villager, target, speed, member)) {
+            Route oldRoute = ROUTES.remove(id);
+            if (oldRoute != null) {
+                villager.getNavigation().stop();
+                villager.getMoveControl().setWantedPosition(
+                        villager.getX(), villager.getY(), villager.getZ(), 0.0D);
+            }
+            return;
+        }
+
+        moveToFallback(villager, target, speed, member);
+    }
+
+    /**
+     * Starts the built-in navigator without calling the optional bridge again.
+     * Used when the external pathfinder is unavailable or has stalled.
+     */
+    static void moveToFallback(Villager villager, BlockPos target, double speed,
+                               TribeWorldData.MemberRecord member) {
+        UUID id = villager.getUUID();
         Route route = ROUTES.get(id);
 
         boolean sameMovingGoal = route != null && route.target.distSqr(target) <= 9.0D;
@@ -54,6 +77,7 @@ public final class TribeNavigator {
             villager.getNavigation().stop();
             route = new Route(villager, target, speed, member);
             ROUTES.put(id, route);
+            AiPathfinderCompat.markProbe(villager, "wt_pathfinder_internal_astar_started");
         } else {
             route.speed = speed;
             route.member = member;
@@ -62,7 +86,25 @@ public final class TribeNavigator {
         route.publish();
     }
 
+    /** Called every server tick for registered workers and active routes only. */
+    public static boolean prepareWorker(Villager villager) {
+        boolean externalControlsMovement = AiPathfinderCompat.maintainWorker(villager);
+        if (!externalControlsMovement) {
+            // The built-in A* also drives MoveControl directly. Keep vanilla
+            // villager goals from overwriting its waypoints when the optional
+            // AI Pathfinder mod is absent or not handling this route.
+            villager.getBrain().removeAllBehaviors();
+            villager.getNavigation().stop();
+        }
+        return externalControlsMovement;
+    }
+
+    public static boolean isRouteActive(UUID uuid) {
+        return ROUTES.containsKey(uuid);
+    }
+
     public static void stop(Villager villager, TribeWorldData.MemberRecord member) {
+        AiPathfinderCompat.stop(villager, member);
         ROUTES.remove(villager.getUUID());
         villager.getNavigation().stop();
         villager.getMoveControl().setWantedPosition(
@@ -71,6 +113,7 @@ public final class TribeNavigator {
     }
 
     public static void stop(UUID uuid, TribeWorldData.MemberRecord member) {
+        AiPathfinderCompat.stop(uuid, member);
         Route route = ROUTES.remove(uuid);
         if (route != null) {
             route.villager.getNavigation().stop();
@@ -81,6 +124,7 @@ public final class TribeNavigator {
     }
 
     public static void forget(UUID uuid) {
+        AiPathfinderCompat.forget(uuid);
         ROUTES.remove(uuid);
     }
 
@@ -89,6 +133,7 @@ public final class TribeNavigator {
      * budget prevents a large tribe from monopolizing a server tick.
      */
     public static void tick(MinecraftServer server) {
+        AiPathfinderCompat.tick();
         if (ROUTES.isEmpty()) return;
 
         int remainingBudget = GLOBAL_SEARCH_BUDGET;
@@ -103,6 +148,10 @@ public final class TribeNavigator {
                 continue;
             }
             if (!(villager.level() instanceof ServerLevel level)) continue;
+
+            // Built-in A* takes over the worker's movement controller when
+            // the external pathfinder is unavailable or has fallen back.
+            prepareWorker(villager);
 
             if (route.search != null && remainingBudget > 0) {
                 int used = route.search.advance(level,
@@ -274,6 +323,12 @@ public final class TribeNavigator {
         private void finishSearch(ServerLevel level, long now) {
             Search finished = search;
             search = null;
+            if (AiPathfinderCompat.isIntegrationProbe(villager.getUUID())) {
+                WildTribes.LOGGER.info(
+                        "WT_NATIVE_ASTAR_SEARCH_RESULT uuid={} start={} target={} expanded={} open={} success={} pathLength={}",
+                        villager.getUUID(), finished.start, finished.target, finished.expanded,
+                        finished.open.size(), finished.success, finished.result.size());
+            }
             if (finished.success) {
                 path = finished.result;
                 pathIndex = 0;
@@ -291,6 +346,7 @@ public final class TribeNavigator {
             // does not yet know how to traverse.
             if (villager.blockPosition().distSqr(target) <= 40L * 40L) {
                 status = "VANILLA_FALLBACK";
+                AiPathfinderCompat.markProbe(villager, "wt_pathfinder_native_navigation_fallback");
                 fallbackStarted = now;
                 villager.getNavigation().moveTo(
                         target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D,
@@ -350,6 +406,13 @@ public final class TribeNavigator {
 
         private void publish() {
             setMemberState(member, status, pathIndex, path.size());
+            if ("ARRIVED".equals(status)) {
+                AiPathfinderCompat.markProbe(villager, "wt_pathfinder_internal_astar_arrived");
+                AiPathfinderCompat.clearIntegrationProbe(villager.getUUID());
+            } else if ("NO_PATH".equals(status)) {
+                AiPathfinderCompat.markProbe(villager, "wt_pathfinder_internal_astar_failed");
+                AiPathfinderCompat.clearIntegrationProbe(villager.getUUID());
+            }
         }
     }
 

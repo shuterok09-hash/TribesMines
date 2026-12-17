@@ -1,0 +1,7 @@
+{
+  "condition": "minecraft:entity_properties",
+  "entity": "this",
+  "predicate": {
+    "nbt": "{UUID:[I;468780849,-1207613367,-1699389816,-335253658]}"
+  }
+}

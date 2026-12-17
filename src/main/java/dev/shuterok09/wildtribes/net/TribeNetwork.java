@@ -15,7 +15,10 @@ public final class TribeNetwork {
     private TribeNetwork() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToServer(
+        // TribePayload carries requests from the client (snapshot/recruit/assign)
+        // and snapshots back from the server. Register both directions before the
+        // physical client binds its handler in RegisterClientPayloadHandlersEvent.
+        event.registrar("1").playBidirectional(
                 TribePayload.TYPE,
                 TribePayload.STREAM_CODEC,
                 TribeNetwork::handleServer
