@@ -34,8 +34,8 @@ public final class TribeEvents {
         MinecraftServer server = event.getServer();
         if (!PATHFINDER_SERVER_TICK_LOGGED) {
             PATHFINDER_SERVER_TICK_LOGGED = true;
-            WildTribes.LOGGER.info("WT_PATHFINDER_SERVER_TICK_EVENT_POST worlds={} gameTime={}",
-                    server.getAllLevels().size(), server.overworld().getGameTime());
+            WildTribes.LOGGER.info("WT_PATHFINDER_SERVER_TICK_EVENT_POST gameTime={}",
+                    server.overworld().getGameTime());
         }
 
         // Brain suppression must run every tick for external pathfinding, but
