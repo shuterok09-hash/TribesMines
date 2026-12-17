@@ -34,11 +34,12 @@ jobs:
         shell: bash
         run: |
           set +e
-          LIBGL_ALWAYS_SOFTWARE=1 timeout --signal=TERM --kill-after=15s 180s xvfb-run -a ./gradlew --no-daemon runClient > client-smoke.log 2>&1
+          JAVA_TOOL_OPTIONS="-Dwildtribes.clientSmokeTest=true -Dfile.encoding=UTF-8" LIBGL_ALWAYS_SOFTWARE=1 timeout --signal=TERM --kill-after=15s 120s xvfb-run -a ./gradlew --no-daemon runClient > client-smoke.log 2>&1
           status=$?
           set -e
           tail -n 250 client-smoke.log || true
           grep -q 'Wild Tribes client initialized.' client-smoke.log
+          grep -q 'Wild Tribes client payload handlers registered.' client-smoke.log
           if grep -Eq 'Cannot register client handler for serverbound payload|Failed to wait for future Client network registry lock|ModLoadingException|The game crashed whilst|Preparing crash report' client-smoke.log; then
             echo "Client startup reported a fatal mod-loading error"
             exit 1
@@ -47,6 +48,14 @@ jobs:
             echo "Client smoke test exited unexpectedly with status $status"
             exit "$status"
           fi
+      - name: Upload client smoke log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wild-tribes-client-smoke
+          path: client-smoke.log
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
