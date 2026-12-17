@@ -57,7 +57,7 @@ public final class TribeDashboardScreen extends Screen {
                 .bounds(left + 158, top - 28, 82, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Завербовать жителя"), b -> request("recruit", ""))
                 .bounds(left + 76, top + 152, 146, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("К лагерю (Baritone)"), b -> goToCamp())
+        addRenderableWidget(Button.builder(Component.literal("Игрок к лагерю"), b -> goToCamp())
                 .bounds(left - 148, top + 152, 142, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 230, top + 152, 70, 20).build());
@@ -158,23 +158,35 @@ public final class TribeDashboardScreen extends Screen {
             graphics.text(font, Component.literal("или следить за его нуждами."), left + 154, top + 27, 0xFFB8C6BD);
         }
 
-        String baritoneText = BaritoneCompat.isAvailable() ? "Baritone: подключён" : "Baritone: не установлен";
-        graphics.text(font, Component.literal(baritoneText), left - 145, top + 126,
-                BaritoneCompat.isAvailable() ? 0xFF8CDBA5 : 0xFFFFB36B);
+        graphics.text(font, Component.literal("Навигатор жителей: серверный A*"), left - 145, top + 126,
+                0xFF8CDBA5);
         graphics.text(font, Component.literal(notice), left - 145, top + 145, 0xFFFFFFFF);
     }
 
     private String taskLabel(JsonObject member) {
         String task = member.has("task") ? member.get("task").getAsString() : "IDLE";
-        return switch (task) {
+        String taskText = switch (task) {
             case "TO_WORK" -> "идёт на работу";
-            case "RETURNING" -> "несёт добычу в лагерь";
+            case "RETURNING" -> "несёт добычу";
             case "RESTING" -> "отдыхает";
             case "HUNTING" -> "охотится";
             case "GUARDING" -> "охраняет лагерь";
             case "BUILDING" -> "строит дом";
             default -> "ожидает";
         };
+
+        String navigation = member.has("navigation") ? member.get("navigation").getAsString() : "IDLE";
+        int index = number(member, "pathIndex");
+        int length = number(member, "pathLength");
+        String pathText = switch (navigation) {
+            case "CALCULATING" -> "ищет путь";
+            case "MOVING" -> "A* " + index + "/" + length;
+            case "VANILLA_FALLBACK" -> "резервный путь";
+            case "NO_PATH" -> "нет пути";
+            case "ARRIVED" -> "на месте";
+            default -> "";
+        };
+        return pathText.isBlank() ? taskText : taskText + " · " + pathText;
     }
 
     private int number(String key) {
