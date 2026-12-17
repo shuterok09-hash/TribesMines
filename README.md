@@ -2,7 +2,9 @@
 
 Wild Tribes is a single-player tribal survival and society simulation mod for Minecraft 26.2 / NeoForge.
 
-## Current development build
+## Current development build (0.2.0)
+
+The 0.2.0 worker and management GUI milestone is under CI validation.
 
 - Persistent world-level tribe data.
 - One player tribe and eight rival tribes with off-screen economic simulation, population growth, huts and occasional raids.
