@@ -1,0 +1,220 @@
+name: Wild Tribes Built-in A* Fallback
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "feature/worker-ai-pathfinder" ]
+
+permissions:
+  contents: read
+
+jobs:
+  fallback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare headless NeoForge server without AI Pathfinder
+        run: |
+          mkdir -p run
+          printf 'eula=true\n' > run/eula.txt
+          cat > run/server.properties <<'PROPERTIES'
+          enable-rcon=true
+          rcon.port=25576
+          rcon.password=wt-fallback-pass
+          broadcast-rcon-to-ops=false
+          server-port=25567
+          online-mode=false
+          generate-structures=false
+          spawn-protection=0
+          view-distance=4
+          simulation-distance=4
+          pause-when-empty-seconds=0
+          PROPERTIES
+      - name: Exercise built-in A* fallback with optional mod absent
+        shell: bash
+        run: |
+          cat > fallback_probe.py <<'PY'
+          import os
+          import socket
+          import struct
+          import subprocess
+          import time
+          from pathlib import Path
+
+          LOG = Path("ai-pathfinder-fallback.log")
+          PASSWORD = "wt-fallback-pass"
+          HOST, PORT = "127.0.0.1", 25576
+          ENTITY = '@e[type=minecraft:villager,tag=wt_probe,limit=1]'
+
+          class Rcon:
+              def __init__(self):
+                  self.sock = socket.create_connection((HOST, PORT), timeout=3)
+                  self.sock.settimeout(8)
+                  self.next_id = 1
+                  self.send(3, PASSWORD)
+                  response_id, _, _ = self.receive()
+                  if response_id != 1:
+                      raise RuntimeError("RCON authentication rejected")
+
+              def send(self, packet_type, payload):
+                  packet_id = self.next_id
+                  self.next_id += 1
+                  body = struct.pack("<ii", packet_id, packet_type) + payload.encode() + b"\0\0"
+                  self.sock.sendall(struct.pack("<i", len(body)) + body)
+                  return packet_id
+
+              def read_exact(self, size):
+                  chunks = bytearray()
+                  while len(chunks) < size:
+                      chunk = self.sock.recv(size - len(chunks))
+                      if not chunk:
+                          raise ConnectionError("RCON socket closed")
+                      chunks.extend(chunk)
+                  return bytes(chunks)
+
+              def receive(self):
+                  length = struct.unpack("<i", self.read_exact(4))[0]
+                  packet = self.read_exact(length)
+                  packet_id, packet_type = struct.unpack("<ii", packet[:8])
+                  return packet_id, packet_type, packet[8:-2].decode("utf-8", "replace")
+
+              def command(self, command):
+                  request_id = self.send(2, command)
+                  while True:
+                      response_id, _, result = self.receive()
+                      if response_id == request_id:
+                          return result
+
+              def close(self):
+                  self.sock.close()
+
+          process = subprocess.Popen(
+              ["./gradlew", "--no-daemon", "-PwtDisableAiPathfinder", "runServer"],
+              stdout=LOG.open("w"), stderr=subprocess.STDOUT,
+              env={**os.environ, "JAVA_TOOL_OPTIONS": "-Dfile.encoding=UTF-8"},
+          )
+          rcon = None
+          try:
+              deadline = time.time() + 210
+              while time.time() < deadline:
+                  if process.poll() is not None:
+                      raise RuntimeError(f"runServer exited early with {process.returncode}")
+                  try:
+                      rcon = Rcon()
+                      break
+                  except (OSError, RuntimeError, socket.timeout):
+                      time.sleep(2)
+              if rcon is None:
+                  raise TimeoutError("NeoForge server did not open RCON within 210 seconds")
+
+              def cmd(command):
+                  result = rcon.command(command)
+                  print(f"> {command}\n{result}")
+                  return result
+
+              cmd("forceload add -16 -16 16 16")
+              cmd("fill -8 60 -8 16 60 8 minecraft:stone")
+              cmd("fill -8 61 -8 16 70 8 minecraft:air")
+              cmd("scoreboard objectives add wtProbe dummy")
+              cmd("scoreboard players set #floor wtProbe 0")
+              cmd("scoreboard players set #feet wtProbe 0")
+              cmd("scoreboard players set #head wtProbe 0")
+              cmd("execute if block 0 60 0 minecraft:stone run scoreboard players set #floor wtProbe 1")
+              cmd("execute if block 0 61 0 minecraft:air run scoreboard players set #feet wtProbe 1")
+              cmd("execute if block 0 62 0 minecraft:air run scoreboard players set #head wtProbe 1")
+              checks = [cmd(f"scoreboard players get #{name} wtProbe") for name in ("floor", "feet", "head")]
+              if not all("1" in value for value in checks):
+                  raise AssertionError("Fallback arena failed floor/headroom validation: " + repr(checks))
+
+              cmd(
+                  'summon minecraft:villager 0.5 61 0.5 '
+                  '{Invulnerable:1b,CustomName:"{\\"text\\":\\"WildTribesPathfinderProbe\\"}",Tags:["wt_probe"]}'
+              )
+              time.sleep(2)
+              debug_result = cmd("tribes debug pathfinder")
+              print("WT_FALLBACK_DEBUG_COMMAND=" + debug_result)
+
+              internal_started = False
+              internal_arrived = False
+              internal_failed = False
+              external_started = False
+              deadline = time.time() + 150
+              while time.time() < deadline:
+                  tags = cmd(f"tag {ENTITY} list")
+                  if "wt_pathfinder_internal_astar_started" in tags:
+                      internal_started = True
+                  if "wt_pathfinder_internal_astar_arrived" in tags:
+                      internal_arrived = True
+                      break
+                  if "wt_pathfinder_internal_astar_failed" in tags:
+                      internal_failed = True
+                      break
+                  if "wt_pathfinder_external_started" in tags:
+                      external_started = True
+                      break
+                  time.sleep(2)
+
+              final_position = cmd(f"data get entity {ENTITY} Pos")
+              print(f"WT_FALLBACK_INTERNAL_STARTED={internal_started}")
+              print(f"WT_FALLBACK_INTERNAL_ARRIVED={internal_arrived}")
+              print(f"WT_FALLBACK_INTERNAL_FAILED={internal_failed}")
+              print(f"WT_FALLBACK_EXTERNAL_STARTED={external_started}")
+              print(f"WT_FALLBACK_FINAL_POSITION={final_position}")
+
+              if "Внешний движок: false" not in debug_result:
+                  raise AssertionError("AI Pathfinder was not disabled for the fallback test")
+              if external_started:
+                  raise AssertionError("External AI Pathfinder unexpectedly started without its mod")
+              if internal_failed:
+                  raise AssertionError("Built-in A* reported that it could not find a route")
+              if not internal_started:
+                  raise AssertionError("Built-in A* did not start")
+              if not internal_arrived:
+                  raise AssertionError("Built-in A* did not reach the interaction radius")
+
+              cmd("stop")
+              process.wait(timeout=45)
+          finally:
+              if rcon:
+                  rcon.close()
+              if process.poll() is None:
+                  process.terminate()
+                  try:
+                      process.wait(timeout=15)
+                  except subprocess.TimeoutExpired:
+                      process.kill()
+                      process.wait()
+
+          LOG.write_text(LOG.read_text(errors="replace") + "\nFALLBACK_PROBE_FINISHED\n")
+          PY
+          timeout 420s python3 fallback_probe.py 2>&1 | tee fallback-probe-output.log
+      - name: Assert built-in fallback logs
+        if: always()
+        run: |
+          cat fallback-probe-output.log || true
+          tail -n 250 ai-pathfinder-fallback.log || true
+          grep -q 'WT_FALLBACK_INTERNAL_STARTED=True' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_INTERNAL_ARRIVED=True' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_INTERNAL_FAILED=False' fallback-probe-output.log
+          grep -q 'WT_FALLBACK_EXTERNAL_STARTED=False' fallback-probe-output.log
+          grep -q 'FALLBACK_PROBE_FINISHED' ai-pathfinder-fallback.log
+          ! grep -q 'AI Pathfinder 1.1.1 (mr_pathfinding)' ai-pathfinder-fallback.log
+          ! grep -Eq 'WT_PATHFINDER_PROBE_TIMEOUT|Exception in server tick loop' ai-pathfinder-fallback.log
+      - name: Upload fallback logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wild-tribes-built-in-astar-fallback
+          path: |
+            ai-pathfinder-fallback.log
+            fallback-probe-output.log
+          if-no-files-found: warn
+          retention-days: 7
