@@ -37,7 +37,6 @@ jobs:
           server-port=25566
           online-mode=false
           generate-structures=false
-          level-type=minecraft:flat
           spawn-protection=0
           view-distance=4
           simulation-distance=4
