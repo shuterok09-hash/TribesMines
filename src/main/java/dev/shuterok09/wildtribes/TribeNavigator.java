@@ -146,9 +146,11 @@ public final class TribeNavigator {
     }
 
     private static boolean isGoal(BlockPos current, BlockPos target) {
-        return Math.abs(current.getX() - target.getX()) <= 1
-                && Math.abs(current.getZ() - target.getZ()) <= 1
-                && Math.abs(current.getY() - target.getY()) <= 2;
+        int dx = current.getX() - target.getX();
+        int dy = current.getY() - target.getY();
+        int dz = current.getZ() - target.getZ();
+        // Keep the search goal aligned with the workers' two-block interaction range.
+        return dx * dx + dy * dy + dz * dz <= 4;
     }
 
     private static double heuristic(BlockPos from, BlockPos target) {
@@ -198,7 +200,8 @@ public final class TribeNavigator {
         double dx = waypoint.getX() + 0.5D - villager.getX();
         double dz = waypoint.getZ() + 0.5D - villager.getZ();
         double dy = waypoint.getY() - villager.getY();
-        return dx * dx + dz * dz <= 0.62D && Math.abs(dy) <= 1.25D;
+        // Do not advance an uphill waypoint until the villager has actually climbed it.
+        return dx * dx + dz * dz <= 0.55D && Math.abs(dy) <= 0.85D;
     }
 
     private static void driveToward(Villager villager, BlockPos waypoint, double speed) {
