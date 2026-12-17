@@ -49,6 +49,13 @@ public final class AiPathfinderCompat {
         if (!isAvailable() || !(villager.level() instanceof ServerLevel level)) return false;
 
         UUID uuid = villager.getUUID();
+        Villager previous = PREPARED_WORKERS.get(uuid);
+        if (previous != null && previous != villager) {
+            ActiveRoute staleRoute = ACTIVE_ROUTES.remove(uuid);
+            if (staleRoute != null) stopExternal(staleRoute.villager);
+            FALLBACK_GOALS.remove(uuid);
+            PREPARED_WORKERS.remove(uuid);
+        }
         if (PREPARED_WORKERS.get(uuid) != villager) {
             villager.getNavigation().stop();
             villager.getBrain().removeAllBehaviors();
