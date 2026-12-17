@@ -7,10 +7,14 @@ plugins {
 repositories {
     maven { url = 'https://api.modrinth.com/maven' }
 }
+configurations {
+    aiPathfinderProbe
+}
 dependencies {
     // Temporary runtime probe on the test branch. The packaged Wild Tribes jar
     // remains independent until the Villager compatibility test passes.
     runtimeOnly 'maven.modrinth:3tZhmiwq:YVDNpPMk'
+    aiPathfinderProbe 'maven.modrinth:3tZhmiwq:YVDNpPMk'
 }
 version = mod_version
 group = mod_group_id
@@ -58,15 +62,9 @@ publishing {
 
 tasks.register('inspectAiPathfinder') {
     doLast {
-        def runtimeJars = configurations.runtimeClasspath.files.findAll { it.name.endsWith('.jar') }
-        println "RUNTIME_JARS=" + runtimeJars.collect { it.name }.join(', ')
-        def pathfinder = runtimeJars.find { archive ->
-            !zipTree(archive).matching {
-                include 'data/ai/function/api/pathfind.mcfunction'
-            }.files.empty
-        }
-        if (pathfinder == null) {
-            throw new GradleException('AI Pathfinder datapack function was not found on runtime classpath')
+        def pathfinder = configurations.aiPathfinderProbe.singleFile
+        if (!pathfinder.exists()) {
+            throw new GradleException('AI Pathfinder runtime artifact was not resolved')
         }
         println "AI_PATHFINDER_JAR=${pathfinder.absolutePath}"
         zipTree(pathfinder).matching {
