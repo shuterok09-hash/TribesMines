@@ -302,6 +302,10 @@ public final class AiPathfinderCompat {
         runAs(level, villager, "tag @s add " + tag);
     }
 
+    static boolean isIntegrationProbe(UUID uuid) {
+        return DEBUG_PROBE_UUIDS.contains(uuid);
+    }
+
     static void clearIntegrationProbe(UUID uuid) {
         DEBUG_PROBE_UUIDS.remove(uuid);
     }
