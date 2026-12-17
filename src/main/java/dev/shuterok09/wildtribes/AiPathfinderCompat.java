@@ -28,7 +28,7 @@ public final class AiPathfinderCompat {
     private static final int MAX_ACTIVE_ROUTES = 6;
     private static final int MAX_EXTERNAL_RANGE = 64;
     private static final int STUCK_TICKS = 1_200;
-    private static final int START_CONFIRM_TICKS = 100;
+    private static final int START_CONFIRM_TICKS = 200;
     private static final int MAX_RETRIES = 2;
     private static final double ARRIVAL_DISTANCE_SQR = 4.0D;
     // AI Pathfinder's direct Motion controller can move a Villager by less
@@ -195,36 +195,30 @@ public final class AiPathfinderCompat {
                 continue;
             }
 
-            if (!route.externalAccepted) {
-                if (hasExternalMoveTag(level, villager)) {
+            // Treat real progress toward the destination as confirmation that
+            // the external pathfinder accepted and started the route. This is
+            // deliberately asynchronous: its datapack may not set ai.Move in
+            // the same server tick as the API request.
+            if (distance + 0.04D < route.bestDistanceSqr) {
+                route.bestDistanceSqr = distance;
+                route.lastPosition = villager.position();
+                route.lastProgressTick = now;
+                if (!route.externalAccepted) {
                     route.externalAccepted = true;
-                    route.lastProgressTick = now;
-                    route.bestDistanceSqr = distance;
-                    route.status = "MOVING";
                     markProbe(villager, "wt_pathfinder_external_started");
-                    publish(route.member, route.status);
-                    continue;
                 }
-                if (now - route.lastProgressTick < START_CONFIRM_TICKS) continue;
+                route.status = "MOVING";
+                publish(route.member, route.status);
+                continue;
+            }
 
+            if (!route.externalAccepted && now - route.lastProgressTick >= START_CONFIRM_TICKS) {
                 ACTIVE_ROUTES.remove(uuid);
                 stopExternal(villager);
                 FALLBACK_GOALS.put(uuid, route.target);
                 markProbe(villager, "wt_pathfinder_fallback");
                 publish(route.member, "VANILLA_FALLBACK");
                 TribeNavigator.moveToFallback(villager, route.target, route.speed, route.member);
-                continue;
-            }
-
-            // Track progress toward the requested destination, not tiny
-            // sideways jitter. This catches routes that keep moving but never
-            // get any closer to their target.
-            if (distance + 0.04D < route.bestDistanceSqr) {
-                route.bestDistanceSqr = distance;
-                route.lastPosition = villager.position();
-                route.lastProgressTick = now;
-                route.status = "MOVING";
-                publish(route.member, route.status);
                 continue;
             }
 
@@ -313,14 +307,6 @@ public final class AiPathfinderCompat {
         return true;
     }
 
-    private static boolean hasExternalMoveTag(ServerLevel level, Villager villager) {
-        String selector = uuidSelector(villager.getUUID());
-        // A no-op scoreboard write returns a positive result only while the
-        // external datapack's ai.Move tag is present.
-        return run(level, "execute as " + selector
-                + " if entity @s[tag=ai.Move] run tag @s add wildtribes.pathfinder_confirmed") > 0;
-    }
-
     private static double distanceToTarget(Villager villager, BlockPos target) {
         return villager.distanceToSqr(
                 target.getX() + 0.5D,
@@ -332,7 +318,6 @@ public final class AiPathfinderCompat {
         if (!isAvailable() || !(villager.level() instanceof ServerLevel level)) return;
         runAs(level, villager, "function ai:zprivate/pathfind/stop");
         runAs(level, villager, "scoreboard players set @s ai.Mode 0");
-        runAs(level, villager, "tag @s remove wildtribes.pathfinder_confirmed");
     }
 
     static void markProbe(Villager villager, String tag) {
@@ -370,21 +355,19 @@ public final class AiPathfinderCompat {
         run(level, "execute as " + uuidSelector(villager.getUUID()) + " run " + command);
     }
 
-    private static int run(ServerLevel level, String command) {
+    private static void run(ServerLevel level, String command) {
         try {
             // In 26.2 the Brigadier dispatcher contains wrapped server
             // commands whose CommandAdapter deliberately throws when invoked
             // directly. performPrefixedCommand is the supported server entry
-            // point and executes those adapters in the command context. Its
-            // result also lets us detect when an execute-if-tag check matched.
-            return level.getServer().getCommands().performPrefixedCommand(
+            // point and executes those adapters in the command context.
+            level.getServer().getCommands().performPrefixedCommand(
                     level.getServer().createCommandSourceStack().withLevel(level), command);
         } catch (Exception exception) {
             if (!warnedAboutCommandFailure) {
                 warnedAboutCommandFailure = true;
                 WildTribes.LOGGER.warn("AI Pathfinder command failed; using Wild Tribes A* fallback.", exception);
             }
-            return 0;
         }
     }
 
