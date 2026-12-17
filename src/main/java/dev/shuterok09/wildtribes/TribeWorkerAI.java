@@ -41,8 +41,6 @@ public final class TribeWorkerAI {
      * left completely unchanged.
      */
     public static void maintainWorkerBrains(ServerLevel level) {
-        if (!AiPathfinderCompat.isAvailable()) return;
-
         TribeWorldData data = TribeWorldData.get(level.getServer());
         if (!data.isInitialized()) return;
 
@@ -50,7 +48,8 @@ public final class TribeWorkerAI {
             try {
                 Entity entity = level.getEntity(UUID.fromString(member.uuid));
                 if (entity instanceof Villager villager && villager.isAlive()
-                        && !AiPathfinderCompat.isRouteActive(villager.getUUID())) {
+                        && !AiPathfinderCompat.isRouteActive(villager.getUUID())
+                        && !TribeNavigator.isRouteActive(villager.getUUID())) {
                     TribeNavigator.prepareWorker(villager);
                 }
             } catch (IllegalArgumentException ignored) {
