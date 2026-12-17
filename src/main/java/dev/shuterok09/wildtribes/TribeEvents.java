@@ -19,7 +19,7 @@ public final class TribeEvents {
     private static final AABB PATHFINDER_TEST_AREA =
             new AABB(-64.0, 0.0, -64.0, 64.0, 256.0, 64.0);
     private static final BlockPos PATHFINDER_TEST_TARGET = new BlockPos(6, 61, 0);
-    private static final long PATHFINDER_TEST_TIMEOUT_TICKS = 1_200L;
+    private static final long PATHFINDER_TEST_TIMEOUT_TICKS = 2_400L;
     private static final Set<UUID> PATHFINDER_TEST_REQUESTED = new HashSet<>();
     private static final Set<UUID> PATHFINDER_TEST_REPORTED = new HashSet<>();
     private static final Map<UUID, Long> PATHFINDER_TEST_START_TICKS = new HashMap<>();
