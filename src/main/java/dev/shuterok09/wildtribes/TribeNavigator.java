@@ -378,13 +378,13 @@ public final class TribeNavigator {
             while (!done && used < budget && !open.isEmpty()
                     && expanded < MAX_SEARCH_NODES) {
                 OpenNode current = open.poll();
+                used++;
                 Double bestCost = costs.get(current.position);
                 if (bestCost == null || current.cost > bestCost + 0.0001D
                         || !closed.add(current.position)) {
                     continue;
                 }
 
-                used++;
                 expanded++;
 
                 if (isGoal(current.position, target)) {
