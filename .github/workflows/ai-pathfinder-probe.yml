@@ -203,8 +203,8 @@ jobs:
                       process.wait()
 
           OUTPUT.write_text(
-              f"started={started}\narrived={arrived}\nfallback={fallback}\n"
-              f"position={final_position}\n"
+              f"started_count={started_count}\narrived_count={arrived_count}\n"
+              f"fallback_count={fallback_count}\npositions={positions}\n"
           )
           LOG.write_text(LOG.read_text(errors="replace") + "\nBRIDGE_PROBE_FINISHED\n")
           PY
