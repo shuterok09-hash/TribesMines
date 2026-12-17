@@ -23,6 +23,7 @@ public final class WildTribesClient {
         modEventBus.addListener(this::registerKeys);
         modEventBus.addListener(this::registerClientPayloads);
         NeoForge.EVENT_BUS.addListener(this::onClientTick);
+        WildTribes.LOGGER.info("Wild Tribes client initialized.");
     }
 
     private void registerKeys(RegisterKeyMappingsEvent event) {
