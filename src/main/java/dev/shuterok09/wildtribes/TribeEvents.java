@@ -3,16 +3,29 @@ package dev.shuterok09.wildtribes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 public final class TribeEvents {
+    private static final boolean PATHFINDER_PROBE = Boolean.getBoolean("wildtribes.aiPathfinderProbe");
+    private static final AABB PATHFINDER_PROBE_AREA = new AABB(-16.0, 0.0, -16.0, 16.0, 128.0, 16.0);
+
     private int tickCounter;
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
+        if (PATHFINDER_PROBE) {
+            for (ServerLevel level : server.getAllLevels()) {
+                for (Villager villager : level.getEntitiesOfClass(Villager.class, PATHFINDER_PROBE_AREA,
+                        entity -> entity.getTags().contains("wt_test_brain_disabled"))) {
+                    villager.getBrain().removeAllBehaviors();
+                    villager.getNavigation().stop();
+                }
+            }
+        }
         TribeNavigator.tick(server);
 
         if (++tickCounter < 10) return;
