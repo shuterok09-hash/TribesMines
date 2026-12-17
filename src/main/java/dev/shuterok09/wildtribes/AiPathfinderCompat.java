@@ -30,6 +30,7 @@ public final class AiPathfinderCompat {
 
     private static final Map<UUID, Villager> PREPARED_WORKERS = new HashMap<>();
     private static final Map<UUID, ActiveRoute> ACTIVE_ROUTES = new HashMap<>();
+    private static final Map<UUID, BlockPos> FALLBACK_GOALS = new HashMap<>();
 
     private static boolean warnedAboutCommandFailure;
 
@@ -87,11 +88,18 @@ public final class AiPathfinderCompat {
             return false;
         }
 
+        UUID uuid = villager.getUUID();
+        BlockPos fallbackGoal = FALLBACK_GOALS.get(uuid);
+        if (fallbackGoal != null) {
+            if (fallbackGoal.distSqr(target) <= 4L) return false;
+            FALLBACK_GOALS.remove(uuid);
+        }
+
         if (villager.blockPosition().distSqr(target) > (long) MAX_EXTERNAL_RANGE * MAX_EXTERNAL_RANGE) {
+            FALLBACK_GOALS.put(uuid, target.immutable());
             return false;
         }
 
-        UUID uuid = villager.getUUID();
         ActiveRoute current = ACTIVE_ROUTES.get(uuid);
         if (current != null && current.target.distSqr(target) <= 4L) {
             current.speed = speed;
@@ -101,6 +109,7 @@ public final class AiPathfinderCompat {
         }
 
         if (current == null && ACTIVE_ROUTES.size() >= MAX_ACTIVE_ROUTES) {
+            FALLBACK_GOALS.put(uuid, target.immutable());
             return false;
         }
 
@@ -113,6 +122,7 @@ public final class AiPathfinderCompat {
                 villager.position(), level.getGameTime());
         if (!startRoute(level, route)) {
             stopExternal(villager);
+            FALLBACK_GOALS.put(uuid, target.immutable());
             publish(member, "NO_PATH");
             return false;
         }
@@ -173,6 +183,7 @@ public final class AiPathfinderCompat {
 
             ACTIVE_ROUTES.remove(uuid);
             stopExternal(villager);
+            FALLBACK_GOALS.put(uuid, route.target);
             publish(route.member, "VANILLA_FALLBACK");
             TribeNavigator.moveToFallback(villager, route.target, route.speed, route.member);
         }
@@ -180,6 +191,7 @@ public final class AiPathfinderCompat {
 
     public static void stop(Villager villager, TribeWorldData.MemberRecord member) {
         UUID uuid = villager.getUUID();
+        FALLBACK_GOALS.remove(uuid);
         ActiveRoute route = ACTIVE_ROUTES.remove(uuid);
         if (route != null || PREPARED_WORKERS.get(uuid) == villager) {
             stopExternal(villager);
@@ -191,6 +203,7 @@ public final class AiPathfinderCompat {
     }
 
     public static void stop(UUID uuid, TribeWorldData.MemberRecord member) {
+        FALLBACK_GOALS.remove(uuid);
         ActiveRoute route = ACTIVE_ROUTES.remove(uuid);
         Villager villager = route != null ? route.villager : PREPARED_WORKERS.get(uuid);
         if (villager != null) {
@@ -203,6 +216,7 @@ public final class AiPathfinderCompat {
     }
 
     public static void forget(UUID uuid) {
+        FALLBACK_GOALS.remove(uuid);
         ActiveRoute route = ACTIVE_ROUTES.remove(uuid);
         Villager villager = route != null ? route.villager : PREPARED_WORKERS.get(uuid);
         if (villager != null) {
