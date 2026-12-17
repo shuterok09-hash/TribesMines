@@ -58,11 +58,15 @@ publishing {
 
 tasks.register('inspectAiPathfinder') {
     doLast {
-        def pathfinder = configurations.runtimeClasspath.files.find {
-            it.name.toLowerCase().contains('pathfinding')
+        def runtimeJars = configurations.runtimeClasspath.files.findAll { it.name.endsWith('.jar') }
+        println "RUNTIME_JARS=" + runtimeJars.collect { it.name }.join(', ')
+        def pathfinder = runtimeJars.find { archive ->
+            !zipTree(archive).matching {
+                include 'data/ai/function/api/pathfind.mcfunction'
+            }.files.empty
         }
         if (pathfinder == null) {
-            throw new GradleException('AI Pathfinder runtime artifact was not resolved')
+            throw new GradleException('AI Pathfinder datapack function was not found on runtime classpath')
         }
         println "AI_PATHFINDER_JAR=${pathfinder.absolutePath}"
         zipTree(pathfinder).matching {
@@ -74,7 +78,7 @@ tasks.register('inspectAiPathfinder') {
             include 'data/minecraft/tags/function/tick.json'
             include 'data/ai/function/api/pathfind.mcfunction'
         }.files.each { file ->
-            println "===== PATHFINDER_ENTRY: ${file.path - pathfinder.absolutePath} ====="
+            println "===== PATHFINDER_ENTRY: ${file.path} ====="
             file.eachLine { line -> println line }
         }
     }
