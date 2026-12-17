@@ -86,9 +86,21 @@ public final class TribeNavigator {
         route.publish();
     }
 
-    /** Called every server tick for registered workers only. */
+    /** Called every server tick for registered workers and active routes only. */
     public static boolean prepareWorker(Villager villager) {
-        return AiPathfinderCompat.maintainWorker(villager);
+        boolean externalControlsMovement = AiPathfinderCompat.maintainWorker(villager);
+        if (!externalControlsMovement) {
+            // The built-in A* also drives MoveControl directly. Keep vanilla
+            // villager goals from overwriting its waypoints when the optional
+            // AI Pathfinder mod is absent or not handling this route.
+            villager.getBrain().removeAllBehaviors();
+            villager.getNavigation().stop();
+        }
+        return externalControlsMovement;
+    }
+
+    public static boolean isRouteActive(UUID uuid) {
+        return ROUTES.containsKey(uuid);
     }
 
     public static void stop(Villager villager, TribeWorldData.MemberRecord member) {
@@ -136,6 +148,10 @@ public final class TribeNavigator {
                 continue;
             }
             if (!(villager.level() instanceof ServerLevel level)) continue;
+
+            // Built-in A* takes over the worker's movement controller when
+            // the external pathfinder is unavailable or has fallen back.
+            prepareWorker(villager);
 
             if (route.search != null && remainingBudget > 0) {
                 int used = route.search.advance(level,
