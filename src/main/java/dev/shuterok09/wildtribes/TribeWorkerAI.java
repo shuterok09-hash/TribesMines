@@ -198,6 +198,7 @@ public final class TribeWorkerAI {
         if (!isWantedResource(state, woodcutter)) {
             member.hasTarget = false;
             member.taskState = "IDLE";
+            TribeNavigator.stop(villager, member);
             return;
         }
 
@@ -218,7 +219,7 @@ public final class TribeWorkerAI {
         member.taskState = "RETURNING";
         member.hasTarget = false;
         member.targetEntityUuid = "";
-        navigate(villager, new BlockPos(home.x, home.y, home.z), 1.0);
+        navigate(villager, new BlockPos(home.x, home.y, home.z), 1.0, member);
     }
 
     private static BlockPos findResource(ServerLevel level, Villager villager, boolean woodcutter) {
@@ -290,7 +291,8 @@ public final class TribeWorkerAI {
 
         member.taskState = "HUNTING";
         if (villager.distanceToSqr(target) > 4.0) {
-            if (villager.getNavigation().isDone() || now % 30L == 0L) {
+            if ("IDLE".equals(member.navigationStatus) || "ARRIVED".equals(member.navigationStatus)
+                    || now % 30L == 0L) {
                 navigate(villager, target.blockPosition(), 1.05 + member.level * 0.03, member);
             }
             return;
@@ -331,7 +333,8 @@ public final class TribeWorkerAI {
 
         member.taskState = "GUARDING";
         if (villager.distanceToSqr(threat) > 4.0) {
-            if (villager.getNavigation().isDone() || now % 25L == 0L) {
+            if ("IDLE".equals(member.navigationStatus) || "ARRIVED".equals(member.navigationStatus)
+                    || now % 25L == 0L) {
                 navigate(villager, threat.blockPosition(), 1.1 + member.level * 0.04, member);
             }
             return;
