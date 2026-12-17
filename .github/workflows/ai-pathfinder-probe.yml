@@ -101,7 +101,7 @@ jobs:
           process = subprocess.Popen(
               ["./gradlew", "--no-daemon", "runServer"],
               stdout=LOG.open("w"), stderr=subprocess.STDOUT,
-              env={**os.environ, "JAVA_TOOL_OPTIONS": "-Dfile.encoding=UTF-8"}
+              env={**os.environ, "JAVA_TOOL_OPTIONS": "-Dfile.encoding=UTF-8 -Dwildtribes.aiPathfinderProbe=true"}
           )
           rcon = None
           try:
@@ -126,32 +126,41 @@ jobs:
               cmd("fill -4 60 -4 16 60 8 minecraft:stone")
               cmd("fill -4 61 -4 16 65 8 minecraft:air")
               cmd('summon minecraft:villager 0.5 61 0.5 {Tags:["wt_test_normal"]}')
-              cmd('summon minecraft:villager 0.5 61 3.5 {NoAI:1b,Tags:["wt_test_noai"]}')
+              cmd('summon minecraft:villager 0.5 61 3.5 {Tags:["wt_test_brain_disabled"]}')
+              cmd('summon minecraft:villager 0.5 61 6.5 {NoAI:1b,Tags:["wt_test_noai"]}')
               time.sleep(2)
               cmd('tag @e[tag=wt_test_normal] add ai.pathfinding')
               cmd('tag @e[tag=wt_test_normal] add ai.CompletePathBeforeUpdating')
+              cmd('tag @e[tag=wt_test_brain_disabled] add ai.pathfinding')
+              cmd('tag @e[tag=wt_test_brain_disabled] add ai.CompletePathBeforeUpdating')
               cmd('tag @e[tag=wt_test_noai] add ai.pathfinding')
               cmd('tag @e[tag=wt_test_noai] add ai.CompletePathBeforeUpdating')
               time.sleep(2)
               cmd('scoreboard players set @e[tag=wt_test_normal] ai.Mode 0')
+              cmd('scoreboard players set @e[tag=wt_test_brain_disabled] ai.Mode 0')
               cmd('scoreboard players set @e[tag=wt_test_noai] ai.Mode 0')
               cmd('execute as @e[tag=wt_test_normal] run tag @s list')
               cmd('execute as @e[tag=wt_test_normal] run scoreboard players get @s ai.State')
               cmd('execute as @e[tag=wt_test_normal] run scoreboard players get @s ai.Mode')
               before_normal = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos')
+              before_brain_disabled = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_brain_disabled,limit=1] Pos')
               before_noai = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos')
               cmd('execute as @e[tag=wt_test_normal] positioned 6 61 0 run function ai:api/pathfind')
-              cmd('execute as @e[tag=wt_test_noai] positioned 6 61 3 run function ai:api/pathfind')
+              cmd('execute as @e[tag=wt_test_brain_disabled] positioned 6 61 3 run function ai:api/pathfind')
+              cmd('execute as @e[tag=wt_test_noai] positioned 6 61 6 run function ai:api/pathfind')
               cmd('execute as @e[tag=wt_test_normal] run tag @s list')
               cmd('execute as @e[tag=wt_test_normal] run scoreboard players get @s ai.PathfindingDuration')
               cmd('execute if entity @e[type=minecraft:marker,tag=ai.PathFound] run say PATH_FOUND_MARKERS_PRESENT')
               cmd('execute if entity @e[type=minecraft:marker,tag=astar.path] run say ASTAR_PATH_MARKERS_PRESENT')
               time.sleep(30)
               after_normal = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_normal,limit=1] Pos')
+              after_brain_disabled = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_brain_disabled,limit=1] Pos')
               after_noai = cmd('data get entity @e[type=minecraft:villager,tag=wt_test_noai,limit=1] Pos')
               print("WILDT_TRIBES_PROBE_BEFORE_NORMAL=" + before_normal)
+              print("WILDT_TRIBES_PROBE_BEFORE_BRAIN_DISABLED=" + before_brain_disabled)
               print("WILDT_TRIBES_PROBE_BEFORE_NOAI=" + before_noai)
               print("WILDT_TRIBES_PROBE_AFTER_NORMAL=" + after_normal)
+              print("WILDT_TRIBES_PROBE_AFTER_BRAIN_DISABLED=" + after_brain_disabled)
               print("WILDT_TRIBES_PROBE_AFTER_NOAI=" + after_noai)
 
               import re
@@ -165,15 +174,19 @@ jobs:
                   return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
 
               normal_delta = distance(coords(before_normal), coords(after_normal))
+              brain_disabled_delta = distance(coords(before_brain_disabled), coords(after_brain_disabled))
               noai_delta = distance(coords(before_noai), coords(after_noai))
               normal_goal_distance = distance(coords(after_normal), (6.0, 61.0, 0.0))
-              noai_goal_distance = distance(coords(after_noai), (6.0, 61.0, 3.0))
+              brain_disabled_goal_distance = distance(coords(after_brain_disabled), (6.0, 61.0, 3.0))
+              noai_goal_distance = distance(coords(after_noai), (6.0, 61.0, 6.0))
               print(f"WILDT_TRIBES_NORMAL_MOVEMENT={normal_delta:.3f}")
+              print(f"WILDT_TRIBES_BRAIN_DISABLED_MOVEMENT={brain_disabled_delta:.3f}")
               print(f"WILDT_TRIBES_NOAI_MOVEMENT={noai_delta:.3f}")
               print(f"WILDT_TRIBES_NORMAL_GOAL_DISTANCE={normal_goal_distance:.3f}")
+              print(f"WILDT_TRIBES_BRAIN_DISABLED_GOAL_DISTANCE={brain_disabled_goal_distance:.3f}")
               print(f"WILDT_TRIBES_NOAI_GOAL_DISTANCE={noai_goal_distance:.3f}")
-              if max(normal_delta, noai_delta) < 0.5:
-                  raise AssertionError("Neither vanilla villager moved under AI Pathfinder")
+              if max(normal_delta, brain_disabled_delta, noai_delta) < 0.5:
+                  raise AssertionError("No villager moved under AI Pathfinder")
               cmd("stop")
               process.wait(timeout=45)
           finally:
@@ -197,6 +210,7 @@ jobs:
           cat ai-pathfinder-villager.log || true
           grep -q 'PROBE_FINISHED' ai-pathfinder-villager.log
           grep -q 'WILDT_TRIBES_PROBE_AFTER_NORMAL=' probe-output.log
+          grep -q 'WILDT_TRIBES_PROBE_AFTER_BRAIN_DISABLED=' probe-output.log
           grep -q 'WILDT_TRIBES_PROBE_AFTER_NOAI=' probe-output.log
           ! grep -Eq 'Unknown function ai:api/pathfind|Unknown scoreboard objective.*ai.Mode|Could not execute function ai:api/pathfind' probe-output.log ai-pathfinder-villager.log
       - name: Upload probe logs
