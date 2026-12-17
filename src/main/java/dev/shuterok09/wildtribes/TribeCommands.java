@@ -12,7 +12,7 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 public final class TribeCommands {
@@ -39,7 +39,7 @@ public final class TribeCommands {
 
     private int start(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         TribeWorldData data = TribeWorldData.get(level.getServer());
         if (data.isInitialized()) {
             source.sendFailure(Component.literal("Племена уже созданы. Используй /tribes status."));
@@ -48,7 +48,7 @@ public final class TribeCommands {
         data.initialize(player);
         level.getWorldBorder().setCenter(player.getX(), player.getZ());
         level.getWorldBorder().setSize(750.0);
-        level.getWorldBorder().setWarningDistance(12);
+        level.getWorldBorder().setWarningBlocks(12);
         source.sendSuccess(() -> Component.literal("§aТвоё племя основано! Вокруг тебя появились 8 других племён. Граница — 750×750."), false);
         source.sendSuccess(() -> Component.literal("§7Подойди к деревенскому жителю и используй §f/tribes recruit§7."), false);
         return 1;
@@ -84,14 +84,14 @@ public final class TribeCommands {
 
     private int recruit(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         TribeWorldData data = TribeWorldData.get(level.getServer());
         if (!data.isInitialized()) {
             source.sendFailure(Component.literal("Сначала создай племя: /tribes start."));
             return 0;
         }
         Villager villager = level.getEntitiesOfClass(Villager.class, player.getBoundingBox().inflate(12.0),
-                v -> !v.isBaby() && !v.getTags().contains(MEMBER_TAG)).stream()
+                v -> !v.isBaby() && data.findMember(v.getUUID()) == null).stream()
                 .min(Comparator.comparingDouble(v -> v.distanceToSqr(player))).orElse(null);
         if (villager == null) {
             source.sendFailure(Component.literal("Рядом нет свободного взрослого жителя."));
@@ -102,9 +102,7 @@ public final class TribeCommands {
             source.sendFailure(Component.literal("Не хватает еды для вербовки (нужно 5)."));
             return 0;
         }
-        villager.addTag(MEMBER_TAG);
-        villager.addTag(JOB_TAG_PREFIX + "gatherer");
-        villager.setCustomName(Component.literal(name + " • Собиратель"));
+                villager.setCustomName(Component.literal(name + " • Собиратель"));
         villager.setCustomNameVisible(true);
         source.sendSuccess(() -> Component.literal("§a" + name + " присоединился к племени и стал собирателем!"), false);
         return 1;
@@ -116,10 +114,10 @@ public final class TribeCommands {
             return 0;
         }
         ServerPlayer player = source.getPlayerOrException();
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         TribeWorldData data = TribeWorldData.get(level.getServer());
         Villager villager = level.getEntitiesOfClass(Villager.class, player.getBoundingBox().inflate(24.0),
-                v -> v.getTags().contains(MEMBER_TAG)).stream()
+                v -> data.findMember(v.getUUID()) != null).stream()
                 .min(Comparator.comparingDouble(v -> v.distanceToSqr(player))).orElse(null);
         if (villager == null) {
             source.sendFailure(Component.literal("Рядом нет жителя твоего племени."));
@@ -129,11 +127,7 @@ public final class TribeCommands {
             source.sendFailure(Component.literal("Не удалось обновить работу жителя."));
             return 0;
         }
-        for (String tag : List.copyOf(villager.getTags())) {
-            if (tag.startsWith(JOB_TAG_PREFIX)) villager.removeTag(tag);
-        }
-        villager.addTag(JOB_TAG_PREFIX + job);
-        TribeWorldData.MemberRecord member = data.findMember(villager.getUUID());
+                TribeWorldData.MemberRecord member = data.findMember(villager.getUUID());
         String display = (member == null ? villager.getName().getString() : member.name) + " • " + JOB_NAMES.get(job);
         villager.setCustomName(Component.literal(display));
         villager.setCustomNameVisible(true);
