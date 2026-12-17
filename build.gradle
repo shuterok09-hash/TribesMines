@@ -4,6 +4,14 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.150'
     id 'idea'
 }
+repositories {
+    maven { url = 'https://api.modrinth.com/maven' }
+}
+dependencies {
+    // Temporary runtime probe on the test branch. The packaged Wild Tribes jar
+    // remains independent until the Villager compatibility test passes.
+    runtimeOnly 'maven.modrinth:3tZhmiwq:YVDNpPMk'
+}
 version = mod_version
 group = mod_group_id
 base { archivesName = mod_id }
@@ -44,5 +52,30 @@ publishing {
     }
     repositories {
         maven { url "file://\${project.projectDir}/repo" }
+    }
+}
+
+
+tasks.register('inspectAiPathfinder') {
+    doLast {
+        def pathfinder = configurations.runtimeClasspath.files.find {
+            it.name.toLowerCase().contains('pathfinding')
+        }
+        if (pathfinder == null) {
+            throw new GradleException('AI Pathfinder runtime artifact was not resolved')
+        }
+        println "AI_PATHFINDER_JAR=${pathfinder.absolutePath}"
+        zipTree(pathfinder).matching {
+            include 'META-INF/neoforge.mods.toml'
+            include 'META-INF/mods.toml'
+            include 'META-INF/jarjar/metadata.json'
+            include 'fabric.mod.json'
+            include 'data/minecraft/tags/function/load.json'
+            include 'data/minecraft/tags/function/tick.json'
+            include 'data/ai/function/api/pathfind.mcfunction'
+        }.files.each { file ->
+            println "===== PATHFINDER_ENTRY: ${file.path - pathfinder.absolutePath} ====="
+            file.eachLine { line -> println line }
+        }
     }
 }
