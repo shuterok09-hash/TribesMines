@@ -73,6 +73,7 @@ public final class TribeNavigator {
 
         boolean sameMovingGoal = route != null && route.target.distSqr(target) <= 9.0D;
         if (route == null || !sameMovingGoal || "ARRIVED".equals(route.status)) {
+            villager.getBrain().removeAllBehaviors();
             villager.getNavigation().stop();
             route = new Route(villager, target, speed, member);
             ROUTES.put(id, route);
