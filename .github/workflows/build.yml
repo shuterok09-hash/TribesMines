@@ -20,6 +20,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build mod
         run: ./gradlew --no-daemon build
+      - name: Verify mod metadata
+        run: |
+          unzip -p build/libs/wildtribes-0.1.0.jar META-INF/neoforge.mods.toml > mod-metadata.toml
+          grep -q '^modId="wildtribes"        uses: actions/upload-artifact@v4
+        with:
+          name: wild-tribes-${{ github.sha }}
+          path: build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14
+ mod-metadata.toml
+          grep -q '^version="0.1.0"        uses: actions/upload-artifact@v4
+        with:
+          name: wild-tribes-${{ github.sha }}
+          path: build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14
+ mod-metadata.toml
+          if grep -Fq '${' mod-metadata.toml; then
+            echo "Unexpanded metadata placeholders found"
+            exit 1
+          fi
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
