@@ -23,8 +23,9 @@ jobs:
       - name: Verify mod metadata
         run: |
           unzip -p build/libs/wildtribes-0.1.0.jar META-INF/neoforge.mods.toml > mod-metadata.toml
-          grep -Fqx 'modId="wildtribes"' mod-metadata.toml
-          grep -Fqx 'version="0.1.0"' mod-metadata.toml
+          cat mod-metadata.toml
+          grep -Eq '^[[:space:]]*modId[[:space:]]*=[[:space:]]*"wildtribes"' mod-metadata.toml
+          grep -Eq '^[[:space:]]*version[[:space:]]*=[[:space:]]*"0.1.0"' mod-metadata.toml
           if grep -Fq '${' mod-metadata.toml; then
             echo "Unexpanded metadata placeholders found"
             exit 1
