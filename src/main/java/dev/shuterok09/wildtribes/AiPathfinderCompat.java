@@ -279,8 +279,8 @@ public final class AiPathfinderCompat {
 
     private static int run(ServerLevel level, String command) {
         try {
-            return level.getServer().getCommands().performPrefixedCommand(
-                    level.getServer().createCommandSourceStack().withLevel(level), command);
+            return level.getServer().getCommands().getDispatcher().execute(
+                    command, level.getServer().createCommandSourceStack().withLevel(level));
         } catch (RuntimeException exception) {
             if (!warnedAboutCommandFailure) {
                 warnedAboutCommandFailure = true;
