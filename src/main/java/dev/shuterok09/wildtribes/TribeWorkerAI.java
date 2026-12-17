@@ -49,7 +49,8 @@ public final class TribeWorkerAI {
         for (TribeWorldData.MemberRecord member : data.getMembers()) {
             try {
                 Entity entity = level.getEntity(UUID.fromString(member.uuid));
-                if (entity instanceof Villager villager && villager.isAlive()) {
+                if (entity instanceof Villager villager && villager.isAlive()
+                        && !AiPathfinderCompat.isRouteActive(villager.getUUID())) {
                     TribeNavigator.prepareWorker(villager);
                 }
             } catch (IllegalArgumentException ignored) {
