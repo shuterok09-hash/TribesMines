@@ -34,6 +34,31 @@ public final class TribeWorkerAI {
 
     private TribeWorkerAI() {}
 
+    /**
+     * AI Pathfinder's tested Villager integration requires suppressing vanilla
+     * Brain goals every server tick while a villager is controlled by the tribe.
+     * Only UUIDs in the saved tribe roster are touched; ordinary villagers are
+     * left completely unchanged.
+     */
+    public static void maintainWorkerBrains(ServerLevel level) {
+        if (!AiPathfinderCompat.isAvailable()) return;
+
+        TribeWorldData data = TribeWorldData.get(level.getServer());
+        if (!data.isInitialized()) return;
+
+        for (TribeWorldData.MemberRecord member : data.getMembers()) {
+            try {
+                Entity entity = level.getEntity(UUID.fromString(member.uuid));
+                if (entity instanceof Villager villager && villager.isAlive()) {
+                    TribeNavigator.prepareWorker(villager);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore malformed/old roster entries; the saved roster is repaired
+                // by the normal entity-death cleanup when an entity is present.
+            }
+        }
+    }
+
     public static void tick(ServerLevel level) {
         if (++pulse < 10) return;
         pulse = 0;
