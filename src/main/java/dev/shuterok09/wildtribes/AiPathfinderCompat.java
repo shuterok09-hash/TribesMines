@@ -281,7 +281,7 @@ public final class AiPathfinderCompat {
         try {
             return level.getServer().getCommands().getDispatcher().execute(
                     command, level.getServer().createCommandSourceStack().withLevel(level));
-        } catch (RuntimeException exception) {
+        } catch (Exception exception) {
             if (!warnedAboutCommandFailure) {
                 warnedAboutCommandFailure = true;
                 WildTribes.LOGGER.warn("AI Pathfinder command failed; using Wild Tribes A* fallback.", exception);
