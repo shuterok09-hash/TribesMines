@@ -72,10 +72,15 @@ tasks.register('inspectAiPathfinder') {
             include 'META-INF/mods.toml'
             include 'META-INF/jarjar/metadata.json'
             include 'fabric.mod.json'
-            include 'data/minecraft/tags/function/load.json'
-            include 'data/minecraft/tags/function/tick.json'
-            include 'data/ai/function/api/pathfind.mcfunction'
-        }.files.each { file ->
+            include 'data/minecraft/tags/function/*.json'
+            include 'data/ai/function/global/*.mcfunction'
+            include 'data/ai/function/api/*.mcfunction'
+            include 'data/ai/function/zprivate/entity/set_value/*.mcfunction'
+            include 'data/ai/function/zprivate/pathfind/*.mcfunction'
+            include 'data/ai/tags/function/*.json'
+            include 'data/astar/function/load.mcfunction'
+            include 'data/astar/function/tick.mcfunction'
+        }.files.sort { it.path }.each { file ->
             println "===== PATHFINDER_ENTRY: ${file.path} ====="
             file.eachLine { line -> println line }
         }
