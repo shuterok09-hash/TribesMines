@@ -18,8 +18,9 @@ import net.neoforged.fml.ModList;
  * Optional bridge to AI Pathfinder 1.1.1+mod.
  *
  * The external mod is a server-side datapack/function engine, not a Java API.
- * We call its public functions through the vanilla command dispatcher and keep
- * Wild Tribes' incremental A* navigator as a fallback when the dependency is
+ * We call its public functions through Minecraft's server command execution
+ * hook (the Brigadier dispatcher cannot directly invoke wrapped server commands)
+ * and keep Wild Tribes' incremental A* navigator as a fallback when the dependency is
  * absent, a route cannot be created, or an external route stalls.
  */
 public final class AiPathfinderCompat {
@@ -266,11 +267,12 @@ public final class AiPathfinderCompat {
                 + " run function ai:api/pathfind";
         run(level, request);
 
-        // A successful request adds ai.Move. Extend its watchdog timer; the
-        // CompletePathBeforeUpdating tag prevents premature stop at expiry.
-        int active = run(level, "execute as " + selector
+        // A successful request adds ai.Move. Set a generous watchdog duration;
+        // the route monitor below verifies real movement and falls back if the
+        // datapack fails to create a route or the Villager becomes stuck.
+        run(level, "execute as " + selector
                 + " if entity @s[tag=ai.Move] run scoreboard players set @s ai.PathfindingDuration 600");
-        return active > 0;
+        return true;
     }
 
     private static void stopExternal(Villager villager) {
@@ -305,20 +307,23 @@ public final class AiPathfinderCompat {
         return "@e[type=minecraft:villager,nbt={UUID:[I;" + a + "," + b + "," + c + "," + d + "]}]";
     }
 
-    private static int runAs(ServerLevel level, Villager villager, String command) {
-        return run(level, "execute as " + uuidSelector(villager.getUUID()) + " run " + command);
+    private static void runAs(ServerLevel level, Villager villager, String command) {
+        run(level, "execute as " + uuidSelector(villager.getUUID()) + " run " + command);
     }
 
-    private static int run(ServerLevel level, String command) {
+    private static void run(ServerLevel level, String command) {
         try {
-            return level.getServer().getCommands().getDispatcher().execute(
-                    command, level.getServer().createCommandSourceStack().withLevel(level));
+            // In 26.2 the Brigadier dispatcher contains wrapped server
+            // commands whose CommandAdapter deliberately throws when invoked
+            // directly. performPrefixedCommand is the supported server entry
+            // point and executes those adapters in the command context.
+            level.getServer().getCommands().performPrefixedCommand(
+                    level.getServer().createCommandSourceStack().withLevel(level), command);
         } catch (Exception exception) {
             if (!warnedAboutCommandFailure) {
                 warnedAboutCommandFailure = true;
                 WildTribes.LOGGER.warn("AI Pathfinder command failed; using Wild Tribes A* fallback.", exception);
             }
-            return 0;
         }
     }
 
